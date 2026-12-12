@@ -4,7 +4,8 @@ import {
   Sale, 
   PurchaseInvoice, 
   CashClosingRecord, 
-  FiscalPrinterConfig 
+  FiscalPrinterConfig,
+  StoreTenant
 } from '../types';
 import { useSubsectionTranslation } from './LanguageSettings';
 import {
@@ -29,15 +30,18 @@ import {
   Building,
   Sliders,
   Landmark,
-  Scale
+  Scale,
+  Calendar
 } from 'lucide-react';
 import { 
   getStoredFiscalConfig, 
-  saveStoredFiscalConfig, 
+  saveStoredFiscalConfig,
+  resolveEffectiveFiscalConfig,
   generateReportXCommand, 
   generateReportZCommand, 
   downloadFiscalSpoolerFile 
 } from '../utils/fiscalPrinter';
+import { resolveFiscalSaleAmounts } from '../utils/pdfExport';
 import { 
   exportLibroVentasCSV, 
   exportLibroVentasPDF, 
@@ -51,6 +55,16 @@ import {
   VENEZUELA_LOCALE,
   VENEZUELA_TIMEZONE,
 } from '../utils/venezuelaTime';
+
+const extractIsoDateKey = (rawDate: string): string => {
+  const trimmed = (rawDate || '').trim();
+  if (!trimmed) return '';
+  const ymd = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (ymd) return ymd[1];
+  const dmy = trimmed.match(/^(\d{2})[/-](\d{2})[/-](\d{4})/);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  return trimmed.split(/[\sT]/)[0] || '';
+};
 
 const formatCaracasClock = () =>
   new Date().toLocaleTimeString(VENEZUELA_LOCALE, {
@@ -67,6 +81,7 @@ interface CashierModuleProps {
   sales: Sale[];
   purchases?: PurchaseInvoice[];
   closings?: CashClosingRecord[];
+  activeStore?: StoreTenant | null;
   onPurchasesChange?: (purchases: PurchaseInvoice[]) => void;
   onClosingsChange?: (closings: CashClosingRecord[]) => void;
   onClosingCompleted?: (closing: CashClosingRecord) => void;
@@ -79,6 +94,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
   sales,
   purchases: controlledPurchases,
   closings: controlledClosings,
+  activeStore = null,
   onPurchasesChange,
   onClosingsChange,
   onClosingCompleted,
@@ -88,6 +104,13 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
 
   // Fiscal Printer Config
   const [fiscalConfig, setFiscalConfig] = useState<FiscalPrinterConfig>(getStoredFiscalConfig);
+  const effectiveFiscalConfig = useMemo(
+    () => resolveEffectiveFiscalConfig(activeStore, fiscalConfig),
+    [activeStore, fiscalConfig]
+  );
+  const [closingScope, setClosingScope] = useState<'daily' | 'all'>('daily');
+  const [closingDate, setClosingDate] = useState<string>(() => getCaracasDateString());
+  const [lastCompletedClosing, setLastCompletedClosing] = useState<CashClosingRecord | null>(null);
   const closingToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -154,6 +177,24 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
   const [newBaseUSD, setNewBaseUSD] = useState('');
   const [newCategory, setNewCategory] = useState<PurchaseInvoice['category']>('Licores');
 
+  const latestSaleDateKey = useMemo(() => {
+    for (let i = sales.length - 1; i >= 0; i--) {
+      const key = extractIsoDateKey(sales[i].date);
+      if (key) return key;
+    }
+    return '';
+  }, [sales]);
+
+  const scopedSales = useMemo(() => {
+    if (closingScope === 'all') return sales;
+    return sales.filter((s) => extractIsoDateKey(s.date) === closingDate);
+  }, [sales, closingScope, closingDate]);
+
+  const scopedMovements = useMemo(() => {
+    if (closingScope === 'all') return movements;
+    return movements.filter((m) => extractIsoDateKey(m.date) === closingDate);
+  }, [movements, closingScope, closingDate]);
+
   // --- DUAL CASH CLOSING CALCULATIONS ---
   const paymentMethodStats = useMemo(() => {
     const stats: Record<
@@ -173,35 +214,26 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
     let totalBaseUSD = 0;
     let totalIVAUSD = 0;
     let totalIGTFUSD = 0;
+    let totalIGTFBs = 0;
 
-    sales.forEach((s) => {
-      const isForeignByName = s.paymentMethod === 'Efectivo USD' || s.paymentMethod === 'Zelle';
-      const hasExplicitIgtf = typeof s.igtfAmountUSD === 'number' || typeof s.igtfRate === 'number';
-      const igtf = hasExplicitIgtf
-        ? (s.igtfAmountUSD ?? s.subtotalUSD * (s.igtfRate || 0))
-        : isForeignByName
-          ? s.subtotalUSD * 0.03
-          : 0;
-      const totalUSDWithIgtf = s.subtotalUSD + igtf;
-      const totalBsWithIgtf = totalUSDWithIgtf * exchangeRate;
+    scopedSales.forEach((s) => {
+      const amounts = resolveFiscalSaleAmounts(s, exchangeRate);
 
-      const baseUSD = s.subtotalUSD / 1.16;
-      const ivaUSD = s.subtotalUSD - baseUSD;
-
-      totalSalesUSD += totalUSDWithIgtf;
-      totalSalesBs += totalBsWithIgtf;
-      totalBaseUSD += baseUSD;
-      totalIVAUSD += ivaUSD;
-      totalIGTFUSD += igtf;
+      totalSalesUSD += amounts.totalUSD;
+      totalSalesBs += amounts.totalBs;
+      totalBaseUSD += amounts.baseUSD;
+      totalIVAUSD += amounts.ivaUSD;
+      totalIGTFUSD += amounts.igtfUSD;
+      totalIGTFBs += amounts.igtfUSD * amounts.exchangeRate;
 
       const methodKey = (s.paymentMethod || 'Otro').trim() || 'Otro';
       if (!stats[methodKey]) {
         stats[methodKey] = { count: 0, totalUSD: 0, totalBs: 0, igtfUSD: 0 };
       }
       stats[methodKey].count += 1;
-      stats[methodKey].totalUSD += totalUSDWithIgtf;
-      stats[methodKey].totalBs += totalBsWithIgtf;
-      stats[methodKey].igtfUSD += igtf;
+      stats[methodKey].totalUSD += amounts.totalUSD;
+      stats[methodKey].totalBs += amounts.totalBs;
+      stats[methodKey].igtfUSD += amounts.igtfUSD;
     });
 
     const expectedCashUSD = stats['Efectivo USD']?.totalUSD || 0;
@@ -214,50 +246,107 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
       totalBaseUSD,
       totalIVAUSD,
       totalIGTFUSD,
-      totalIGTFBs: totalIGTFUSD * exchangeRate,
+      totalIGTFBs,
       expectedCashUSD,
       expectedCashBs,
-      totalTransactions: sales.length,
+      totalTransactions: scopedSales.length,
     };
-  }, [sales, exchangeRate]);
+  }, [scopedSales, exchangeRate]);
 
-  // Arqueo Calculations
-  const declaredCashUSDNum = parseFloat(declaredUSD) || 0;
-  const declaredCashBsNum = parseFloat(declaredBs) || 0;
+  // Arqueo Calculations (blank input = matches expected drawer cash cleanly)
+  const hasDeclaredUSD = declaredUSD.trim() !== '';
+  const parsedDeclaredUSD = Number.parseFloat(declaredUSD);
+  const declaredCashUSDNum =
+    hasDeclaredUSD && Number.isFinite(parsedDeclaredUSD)
+      ? parsedDeclaredUSD
+      : paymentMethodStats.expectedCashUSD;
+
+  const hasDeclaredBs = declaredBs.trim() !== '';
+  const parsedDeclaredBs = Number.parseFloat(declaredBs);
+  const declaredCashBsNum =
+    hasDeclaredBs && Number.isFinite(parsedDeclaredBs)
+      ? parsedDeclaredBs
+      : paymentMethodStats.expectedCashBs;
+
   const diffUSD = declaredCashUSDNum - paymentMethodStats.expectedCashUSD;
   const diffBs = declaredCashBsNum - paymentMethodStats.expectedCashBs;
 
+  const buildCurrentClosingRecord = (
+    closingNumber: string,
+    zReportNumber: string,
+    idSuffix: string
+  ): CashClosingRecord => ({
+    id: idSuffix,
+    closingNumber,
+    date: closingScope === 'daily' ? closingDate : getCaracasDateString(),
+    timestamp: getCaracasDateTimeStamp(),
+    cashierName: tr('Administración Central', 'Central Administration', '总管理处'),
+    exchangeRate,
+    zReportNumber,
+    byPaymentMethod: paymentMethodStats.byMethod,
+    totalSalesUSD: paymentMethodStats.totalSalesUSD,
+    totalSalesBs: paymentMethodStats.totalSalesBs,
+    totalBaseUSD: paymentMethodStats.totalBaseUSD,
+    totalIVAUSD: paymentMethodStats.totalIVAUSD,
+    totalIGTFUSD: paymentMethodStats.totalIGTFUSD,
+    totalIGTFBs: paymentMethodStats.totalIGTFBs,
+    declaredCashUSD: declaredCashUSDNum,
+    declaredCashBs: declaredCashBsNum,
+    expectedCashUSD: paymentMethodStats.expectedCashUSD,
+    expectedCashBs: paymentMethodStats.expectedCashBs,
+    differenceUSD: diffUSD,
+    differenceBs: diffBs,
+    totalTransactions: paymentMethodStats.totalTransactions,
+    status: Math.abs(diffUSD) < 0.01 && Math.abs(diffBs) < 0.01 ? 'Cuadrada' : 'Con Diferencia',
+    notes:
+      closingNotes.trim() ||
+      (closingScope === 'daily'
+        ? tr(
+            `Cierre fiscal diario (${closingDate}) — ${activeStore?.storeName || 'Smith Solutions E-Commerce'}.`,
+            `Daily fiscal closing (${closingDate}) — ${activeStore?.storeName || 'Smith Solutions E-Commerce'}.`,
+            `每日税控日结 (${closingDate})。`
+          )
+        : tr(
+            `Cierre fiscal acumulado — ${activeStore?.storeName || 'Smith Solutions E-Commerce'}.`,
+            `Accumulated fiscal closing — ${activeStore?.storeName || 'Smith Solutions E-Commerce'}.`,
+            '累计税控结账。'
+          )),
+  });
+
+  const handleExportCurrentClosingPDF = (printImmediately: boolean) => {
+    const previewZ = `X-${String(fiscalConfig.currentZReport).padStart(4, '0')}`;
+    const targetDate = closingScope === 'daily' ? closingDate : getCaracasDateString();
+    const draftClosing = buildCurrentClosingRecord(
+      `PRE-CIERRE-${targetDate}`,
+      previewZ,
+      `preview-${Date.now()}`
+    );
+    exportCashClosingPDF(draftClosing, lang, {
+      store: activeStore,
+      fiscalConfig: effectiveFiscalConfig,
+      movements: scopedMovements,
+      printImmediately,
+    });
+  };
+
   // Execute Dual Cash Closing & Report Z
   const handlePerformCashClosing = () => {
-    const nextClosingNum = `CIERRE-2026-${String(closings.length + 42).padStart(4, '0')}`;
+    const closingYear =
+      (closingScope === 'daily' ? closingDate : getCaracasDateString()).slice(0, 4) ||
+      getCaracasDateString().slice(0, 4);
+    const maxSeq = closings.reduce((max, rec) => {
+      const m = rec.closingNumber.match(/(\d+)$/);
+      return m ? Math.max(max, parseInt(m[1], 10)) : max;
+    }, 0);
+    const nextClosingNum = `CIERRE-${closingYear}-${String(maxSeq + 1).padStart(4, '0')}`;
     const { newZNumber } = generateReportZCommand(fiscalConfig, fiscalConfig.currentZReport);
     const zReportStr = `Z-${String(newZNumber).padStart(4, '0')}`;
 
-    const newClosing: CashClosingRecord = {
-      id: `closing-${Date.now()}`,
-      closingNumber: nextClosingNum,
-      date: getCaracasDateString(),
-      timestamp: getCaracasDateTimeStamp(),
-      cashierName: tr('Administración Central', 'Central Administration', '总管理处'),
-      exchangeRate,
-      zReportNumber: zReportStr,
-      byPaymentMethod: paymentMethodStats.byMethod,
-      totalSalesUSD: paymentMethodStats.totalSalesUSD,
-      totalSalesBs: paymentMethodStats.totalSalesBs,
-      totalBaseUSD: paymentMethodStats.totalBaseUSD,
-      totalIVAUSD: paymentMethodStats.totalIVAUSD,
-      totalIGTFUSD: paymentMethodStats.totalIGTFUSD,
-      totalIGTFBs: paymentMethodStats.totalIGTFBs,
-      declaredCashUSD: declaredCashUSDNum || paymentMethodStats.expectedCashUSD,
-      declaredCashBs: declaredCashBsNum || paymentMethodStats.expectedCashBs,
-      expectedCashUSD: paymentMethodStats.expectedCashUSD,
-      expectedCashBs: paymentMethodStats.expectedCashBs,
-      differenceUSD: diffUSD,
-      differenceBs: diffBs,
-      totalTransactions: paymentMethodStats.totalTransactions,
-      status: Math.abs(diffUSD) < 0.01 && Math.abs(diffBs) < 0.01 ? 'Cuadrada' : 'Con Diferencia',
-      notes: closingNotes.trim() || tr('Cierre fiscal de jornada comercial Smith Solutions E-Commerce.', 'Commercial shift fiscal closing — Smith Solutions E-Commerce.', 'Smith Solutions E-Commerce 营业班次税控日结。'),
-    };
+    const newClosing = buildCurrentClosingRecord(
+      nextClosingNum,
+      zReportStr,
+      `closing-${Date.now()}`
+    );
 
     // Update fiscal config with new Z number
     const updatedConfig: FiscalPrinterConfig = {
@@ -268,6 +357,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
     saveStoredFiscalConfig(updatedConfig);
 
     setClosings([newClosing, ...closings]);
+    setLastCompletedClosing(newClosing);
     onClosingCompleted?.(newClosing);
     setFiscalLogs((prev) => [
       `[${formatCaracasClock()}] *** ${tr('REPORTE Z GENERADO', 'Z-REPORT GENERATED', 'Z 报表已生成')}: ${zReportStr} ***`,
@@ -282,7 +372,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
     closingToastTimerRef.current = setTimeout(() => {
       setClosingSuccessToast(null);
       closingToastTimerRef.current = null;
-    }, 5000);
+    }, 8000);
   };
 
   // Fiscal Printer Test Actions
@@ -455,14 +545,50 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
       </div>
 
       {closingSuccessToast && (
-        <div className="p-4 bg-emerald-950/75 border border-emerald-500/40 rounded-2xl text-emerald-200 text-xs flex items-center justify-between gap-3 animate-in fade-in backdrop-blur-md">
+        <div className="p-4 bg-emerald-950/75 border border-emerald-500/40 rounded-2xl text-emerald-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in backdrop-blur-md">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
             <span className="font-semibold">{closingSuccessToast}</span>
           </div>
-          <button onClick={() => setClosingSuccessToast(null)} className="text-slate-400 hover:text-white">
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            {lastCompletedClosing && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportCashClosingPDF(lastCompletedClosing, lang, {
+                      store: activeStore,
+                      fiscalConfig: effectiveFiscalConfig,
+                      movements: scopedMovements,
+                      printImmediately: false,
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 font-bold flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{tr('Descargar PDF Fiscal', 'Download Fiscal PDF', '下载税控 PDF')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportCashClosingPDF(lastCompletedClosing, lang, {
+                      store: activeStore,
+                      fiscalConfig: effectiveFiscalConfig,
+                      movements: scopedMovements,
+                      printImmediately: true,
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-100 font-bold flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{tr('Imprimir Fiscal', 'Print Fiscal', '打印税控报表')}</span>
+                </button>
+              </>
+            )}
+            <button onClick={() => setClosingSuccessToast(null)} className="text-slate-400 hover:text-white p-1">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -471,6 +597,77 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
       {/* ========================================================================= */}
       {subTab === 'closing' && (
         <div className="space-y-6">
+          {/* Date Scope & Direct Fiscal Closing PDF Bar */}
+          <div className="aurora-card rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex items-center gap-1 bg-[#0B0F1E]/85 p-1 rounded-xl border border-cyan-400/20">
+                <button
+                  type="button"
+                  onClick={() => setClosingScope('daily')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition-all min-h-[36px] ${
+                    closingScope === 'daily' ? 'aurora-btn-primary' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {tr('Cierre Diario', 'Daily Closing', '每日结账')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setClosingScope('all')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition-all min-h-[36px] ${
+                    closingScope === 'all' ? 'aurora-btn-primary' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {tr('Acumulado General', 'All Accumulated', '累计汇总')} ({sales.length})
+                </button>
+              </div>
+
+              {closingScope === 'daily' && (
+                <div className="flex items-center gap-2 bg-[#0B0F1E]/85 px-3 py-1.5 rounded-xl border border-cyan-400/20">
+                  <Calendar className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <input
+                    type="date"
+                    value={closingDate}
+                    onChange={(e) => setClosingDate(e.target.value || getCaracasDateString())}
+                    className="bg-transparent text-slate-100 font-mono text-xs focus:outline-none"
+                    aria-label={tr('Fecha del cierre', 'Closing date', '结账日期')}
+                  />
+                </div>
+              )}
+
+              {closingScope === 'daily' && scopedSales.length === 0 && latestSaleDateKey && (
+                <button
+                  type="button"
+                  onClick={() => setClosingDate(latestSaleDateKey)}
+                  className="text-[11px] font-mono text-cyan-300 underline underline-offset-2 hover:text-cyan-200 px-1"
+                >
+                  {tr(`Ir a última fecha con ventas (${latestSaleDateKey})`, `Jump to latest sales date (${latestSaleDateKey})`, `跳转最近销售日 (${latestSaleDateKey})`)}
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleExportCurrentClosingPDF(false)}
+                className="aurora-btn-secondary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 min-h-[40px]"
+                title={tr('Exportar el cierre de caja actual directamente a PDF con formato fiscal', 'Export current cash closing directly to fiscal PDF', '直接导出当前税控结账 PDF')}
+              >
+                <Download className="w-4 h-4 text-cyan-300" />
+                <span>{tr('Exportar Cierre PDF Fiscal', 'Export Fiscal Closing PDF', '导出税控结账 PDF')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleExportCurrentClosingPDF(true)}
+                className="aurora-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 min-h-[40px]"
+                title={tr('Abrir diálogo de impresión directo del PDF fiscal de cierre', 'Print fiscal cash closing PDF directly', '直接打印税控结账 PDF')}
+              >
+                <Printer className="w-4 h-4" />
+                <span>{tr('Imprimir Cierre Fiscal', 'Print Fiscal Closing', '打印税控结账单')}</span>
+              </button>
+            </div>
+          </div>
+
           {/* Top KPI row */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="aurora-card p-4 rounded-2xl">
@@ -704,6 +901,26 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => handleExportCurrentClosingPDF(false)}
+                  className="aurora-btn-secondary px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 min-h-[44px]"
+                  title={tr('Descargar documento PDF fiscal del cierre antes o después de emitir Z', 'Download fiscal closing PDF', '下载税控结账 PDF')}
+                >
+                  <Download className="w-4 h-4 text-cyan-300" />
+                  <span>{tr('PDF Cierre Fiscal', 'Fiscal Closing PDF', '结账 PDF')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleExportCurrentClosingPDF(true)}
+                  className="aurora-btn-secondary px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 min-h-[44px]"
+                  title={tr('Imprimir documento PDF fiscal del cierre', 'Print fiscal closing PDF', '打印税控结账 PDF')}
+                >
+                  <Printer className="w-4 h-4 text-emerald-400" />
+                  <span>{tr('Imprimir PDF Fiscal', 'Print Fiscal PDF', '打印税控单')}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={handlePrintReportX}
                   className="aurora-btn-secondary px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 min-h-[44px]"
                   title={tr('Emitir lectura de comprobación sin corte', 'Issue check reading without closing shift', '签发不清零核对读数')}
@@ -741,7 +958,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
                     <th className="py-3 px-4 text-right">{tr('Total ($ USD)', 'Total ($ USD)', '合计 ($ USD)')}</th>
                     <th className="py-3 px-4 text-right">{tr('Total (Bs.)', 'Total (Bs.)', '合计 (Bs.)')}</th>
                     <th className="py-3 px-4 text-center">{tr('Estado Cuadre', 'Balance Status', '平账状态')}</th>
-                    <th className="py-3 px-4 text-center">{tr('Comprobante PDF', 'PDF Receipt', 'PDF 凭证')}</th>
+                    <th className="py-3 px-4 text-center">{tr('Comprobante PDF Fiscal', 'Fiscal PDF', '税控 PDF 凭证')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-cyan-400/10">
@@ -772,15 +989,40 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
                         </span>
                       </td>
                       <td className="py-3 px-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => exportCashClosingPDF(c, lang)}
-                          className="aurora-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 mx-auto"
-                          title={tr('Descargar comprobante en PDF', 'Download PDF receipt', '下载 PDF 凭证')}
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>PDF</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              exportCashClosingPDF(c, lang, {
+                                store: activeStore,
+                                fiscalConfig: effectiveFiscalConfig,
+                                movements: movements.filter((m) => extractIsoDateKey(m.date) === c.date),
+                                printImmediately: false,
+                              })
+                            }
+                            className="aurora-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1"
+                            title={tr('Descargar cierre en PDF fiscal', 'Download fiscal closing PDF', '下载税控 PDF 凭证')}
+                          >
+                            <Download className="w-3.5 h-3.5 text-cyan-300" />
+                            <span>PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              exportCashClosingPDF(c, lang, {
+                                store: activeStore,
+                                fiscalConfig: effectiveFiscalConfig,
+                                movements: movements.filter((m) => extractIsoDateKey(m.date) === c.date),
+                                printImmediately: true,
+                              })
+                            }
+                            className="aurora-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1"
+                            title={tr('Imprimir comprobante fiscal de cierre', 'Print fiscal closing PDF', '打印税控结账单')}
+                          >
+                            <Printer className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>{tr('Imprimir', 'Print', '打印')}</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1125,7 +1367,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={() => exportLibroVentasCSV(sales, exchangeRate, undefined, lang)}
@@ -1137,11 +1379,32 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => exportLibroVentasPDF(sales, exchangeRate, undefined, lang)}
+                  onClick={() =>
+                    exportLibroVentasPDF(sales, exchangeRate, undefined, lang, {
+                      store: activeStore,
+                      fiscalConfig: effectiveFiscalConfig,
+                      printImmediately: false,
+                    })
+                  }
                   className="aurora-btn-primary px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 min-h-[40px]"
                 >
                   <Download className="w-4 h-4" />
                   <span>{tr('Descargar Libro en PDF', 'Download PDF Book', '下载 PDF 账簿')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportLibroVentasPDF(sales, exchangeRate, undefined, lang, {
+                      store: activeStore,
+                      fiscalConfig: effectiveFiscalConfig,
+                      printImmediately: true,
+                    })
+                  }
+                  className="aurora-btn-secondary px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 min-h-[40px]"
+                >
+                  <Printer className="w-4 h-4 text-cyan-300" />
+                  <span>{tr('Imprimir Libro Fiscal', 'Print Fiscal Book', '打印税控账簿')}</span>
                 </button>
               </div>
             </div>
@@ -1165,10 +1428,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
                 </thead>
                 <tbody className="divide-y divide-cyan-400/10">
                   {sales.map((s, idx) => {
-                    const isForeign = s.paymentMethod === 'Efectivo USD' || s.paymentMethod === 'Zelle';
-                    const baseUSD = s.subtotalUSD / 1.16;
-                    const ivaUSD = s.subtotalUSD - baseUSD;
-                    const igtfUSD = isForeign ? s.subtotalUSD * 0.03 : 0;
+                    const amounts = resolveFiscalSaleAmounts(s, exchangeRate);
                     return (
                       <tr key={s.id} className="hover:bg-cyan-400/5 font-mono transition-colors">
                         <td className="py-2.5 px-3 text-slate-500">{idx + 1}</td>
@@ -1177,10 +1437,10 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
                         <td className="py-2.5 px-3 text-slate-100 font-sans truncate max-w-[140px]">{s.customerName}</td>
                         <td className="py-2.5 px-3 text-cyan-300 font-bold">{s.fiscalInvoiceNumber || `FACT-${idx + 101}`}</td>
                         <td className="py-2.5 px-3 text-violet-300">{s.fiscalZReportNumber || 'Z-0042'}</td>
-                        <td className="py-2.5 px-3 text-right text-slate-100 font-bold tabular-nums">${(s.subtotalUSD + igtfUSD).toFixed(2)}</td>
-                        <td className="py-2.5 px-3 text-right text-slate-300 tabular-nums">{(baseUSD * exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })}</td>
-                        <td className="py-2.5 px-3 text-right text-slate-300 tabular-nums">{(ivaUSD * exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })}</td>
-                        <td className="py-2.5 px-3 text-right text-emerald-400 tabular-nums">{igtfUSD > 0 ? (igtfUSD * exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 }) : '-'}</td>
+                        <td className="py-2.5 px-3 text-right text-slate-100 font-bold tabular-nums">${amounts.totalUSD.toFixed(2)}</td>
+                        <td className="py-2.5 px-3 text-right text-slate-300 tabular-nums">{(amounts.baseUSD * amounts.exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })}</td>
+                        <td className="py-2.5 px-3 text-right text-slate-300 tabular-nums">{(amounts.ivaUSD * amounts.exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })}</td>
+                        <td className="py-2.5 px-3 text-right text-emerald-400 tabular-nums">{amounts.igtfUSD > 0 ? (amounts.igtfUSD * amounts.exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 }) : '-'}</td>
                         <td className="py-2.5 px-3 text-slate-400 font-sans text-[11px]">{methodLabel(s.paymentMethod)}</td>
                       </tr>
                     );

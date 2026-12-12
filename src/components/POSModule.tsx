@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Product, CartItem, PaymentMethod, Sale } from '../types';
+import { Product, CartItem, PaymentMethod, Sale, StoreTenant } from '../types';
 import { 
   ShoppingCart, 
   Plus, 
@@ -22,11 +22,13 @@ import {
 import { exportSingleReceiptPDF, printReceiptTicket } from '../utils/pdfExport';
 import { 
   getStoredFiscalConfig, 
+  saveStoredFiscalConfig,
+  resolveEffectiveFiscalConfig,
   generateFiscalCommandStream, 
   downloadFiscalSpoolerFile 
 } from '../utils/fiscalPrinter';
 import { useOnlineStatus } from '../hooks/usePWAInstall';
-import { getCaracasDateTimeStamp, normalizeVenezuelanPhone } from '../utils/venezuelaTime';
+import { getCaracasDateString, getCaracasDateTimeStamp, normalizeVenezuelanPhone } from '../utils/venezuelaTime';
 import { useSubsectionTranslation } from './LanguageSettings';
 import { QrZoomModal } from './QrCodeModalAndField';
 import { buildCartLineKey } from '../utils/clothingSizes';
@@ -52,6 +54,7 @@ export interface POSCustomPaymentOption {
 interface POSModuleProps {
   products: Product[];
   exchangeRate: number;
+  activeStore?: StoreTenant | null;
   onCompleteSale: (sale: Sale) => void;
   onOpenScanner?: () => void;
   customPaymentMethods?: POSCustomPaymentOption[];
@@ -70,6 +73,7 @@ const CORE_POS_METHODS: PaymentMethod[] = [
 export const POSModule: React.FC<POSModuleProps> = ({
   products,
   exchangeRate,
+  activeStore = null,
   onCompleteSale,
   onOpenScanner,
   customPaymentMethods = [],
@@ -309,10 +313,20 @@ export const POSModule: React.FC<POSModuleProps> = ({
   const handleProcessSale = () => {
     if (cart.length === 0) return;
 
-    const receiptNum = `LG-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const rawConfig = getStoredFiscalConfig();
+    const effectiveCfg = resolveEffectiveFiscalConfig(activeStore, rawConfig);
+    const nextInvoiceSeq = (rawConfig.currentInvoiceNum || 0) + 1;
+    const caracasYear = getCaracasDateString().slice(0, 4);
+    const receiptNum = `VTA-${caracasYear}-${String(nextInvoiceSeq).padStart(4, '0')}`;
     const now = getCaracasDateTimeStamp();
-    const fiscalNum = `FAC-00${Math.floor(1000 + Math.random() * 9000)}`;
-    const controlNum = `00-${Math.floor(10000 + Math.random() * 90000)}`;
+    const fiscalNum = `FAC-${String(nextInvoiceSeq).padStart(6, '0')}`;
+    const controlNum = `00-${String(84000 + nextInvoiceSeq).padStart(6, '0')}`;
+    const zReportStr = `Z-${String(effectiveCfg.currentZReport || 1).padStart(4, '0')}`;
+
+    saveStoredFiscalConfig({
+      ...rawConfig,
+      currentInvoiceNum: nextInvoiceSeq,
+    });
 
     const newSale: Sale = {
       id: `sale-${Date.now()}`,
@@ -335,8 +349,8 @@ export const POSModule: React.FC<POSModuleProps> = ({
       totalWithIgtfBs,
       fiscalInvoiceNumber: fiscalNum,
       fiscalControlNumber: controlNum,
-      fiscalZReportNumber: 'Z-0082',
-      fiscalDeviceSerial: 'HKA0084920',
+      fiscalZReportNumber: zReportStr,
+      fiscalDeviceSerial: effectiveCfg.serialNumber,
       cashierName: tr('Caja Principal', 'Main Register', '主收银台'),
     };
 
@@ -349,7 +363,7 @@ export const POSModule: React.FC<POSModuleProps> = ({
 
   const handleEmitFiscalInvoice = (sale: Sale) => {
     try {
-      const config = getStoredFiscalConfig();
+      const config = resolveEffectiveFiscalConfig(activeStore, getStoredFiscalConfig());
       const commandStream = generateFiscalCommandStream(sale, config);
       downloadFiscalSpoolerFile(
         commandStream,
@@ -400,8 +414,9 @@ export const POSModule: React.FC<POSModuleProps> = ({
       ? sale.totalWithIgtfBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })
       : sale.subtotalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 });
 
+    const issuerHeader = activeStore?.storeName?.trim() || 'SMITH SOLUTIONS E-COMMERCE';
     const text = [
-      `*SMITH SOLUTIONS E-COMMERCE*`,
+      `*${issuerHeader.toUpperCase()}*`,
       `*${tr('Comprobante de Venta', 'Sales Receipt', '销售凭证')}*: ${sale.receiptNumber}`,
       `*${tr('Factura Fiscal', 'Fiscal Invoice', '税控发票')}*: ${sale.fiscalInvoiceNumber || 'N/A'}`,
       `*${tr('Fecha', 'Date', '日期')}*: ${sale.date}`,
@@ -425,9 +440,9 @@ export const POSModule: React.FC<POSModuleProps> = ({
       )}`,
       `----------------------------`,
       `_${tr(
-        'Gracias por su compra en Smith Solutions E-Commerce.',
-        'Thank you for your purchase at Smith Solutions E-Commerce.',
-        '感谢您在 Smith Solutions E-Commerce 购买！'
+        `Gracias por su compra en ${issuerHeader}.`,
+        `Thank you for your purchase at ${issuerHeader}.`,
+        `感谢您在 ${issuerHeader} 购买！`
       )}_`,
     ].join('\n');
 
@@ -1038,17 +1053,23 @@ export const POSModule: React.FC<POSModuleProps> = ({
             {/* Receipt card preview with Venezuelan SENIAT details */}
             <div className="bg-[#0B0F1E]/85 p-4 rounded-xl border border-cyan-400/15 font-mono space-y-2">
               <div className="text-center border-b border-white/[0.08] pb-2">
-                <div className="font-bold text-[#F1F5F9] text-xs tracking-wider">SMITH SOLUTIONS E-COMMERCE</div>
-                <div className="text-[10px] text-[#22D3EE] font-bold">RIF: J-50129384-7</div>
-                <div className="text-[10px] text-[#94A3B8]">Caracas, Venezuela</div>
+                <div className="font-bold text-[#F1F5F9] text-xs tracking-wider uppercase">
+                  {activeStore?.storeName?.trim() || 'SMITH SOLUTIONS E-COMMERCE'}
+                </div>
+                <div className="text-[10px] text-[#22D3EE] font-bold">
+                  RIF: {activeStore?.rif?.trim() || resolveEffectiveFiscalConfig(activeStore).headerRIF}
+                </div>
+                <div className="text-[10px] text-[#94A3B8]">
+                  {activeStore?.physicalAddress?.trim() || 'Caracas, Venezuela'}
+                </div>
                 <div className="text-[9px] text-slate-400 mt-1">
                   {tr('Factura Fiscal:', 'Fiscal Invoice:', '税控发票：')}{' '}
-                  {completedSale.fiscalInvoiceNumber || 'FAC-0084'} | {tr('Control:', 'Control:', '控税号：')}{' '}
-                  {completedSale.fiscalControlNumber || '00-008420'}
+                  {completedSale.fiscalInvoiceNumber || 'FAC-000001'} | {tr('Control:', 'Control:', '控税号：')}{' '}
+                  {completedSale.fiscalControlNumber || '00-084001'}
                 </div>
                 <div className="text-[9px] text-slate-400">
                   {tr('Serial Fiscal:', 'Fiscal Serial:', '税控机序列号：')}{' '}
-                  {completedSale.fiscalDeviceSerial || 'HKA0084920'} | {completedSale.date}
+                  {completedSale.fiscalDeviceSerial || resolveEffectiveFiscalConfig(activeStore).serialNumber} | {completedSale.date}
                 </div>
               </div>
 

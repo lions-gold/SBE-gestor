@@ -1,4 +1,4 @@
-import { Sale, FiscalPrinterConfig } from '../types';
+import { Sale, FiscalPrinterConfig, StoreTenant } from '../types';
 
 export const DEFAULT_FISCAL_CONFIG: FiscalPrinterConfig = {
   brand: 'The Factory HKA',
@@ -35,6 +35,39 @@ export const saveStoredFiscalConfig = (config: FiscalPrinterConfig): void => {
   } catch (e) {
     console.error('Error saving fiscal config to localStorage:', e);
   }
+};
+
+export const resolveEffectiveFiscalConfig = (
+  store?: StoreTenant | null,
+  baseConfig?: FiscalPrinterConfig
+): FiscalPrinterConfig => {
+  const cfg = baseConfig ? { ...baseConfig } : getStoredFiscalConfig();
+  if (!store) return cfg;
+
+  const isDefaultCompany =
+    !cfg.headerCompany.trim() || cfg.headerCompany === DEFAULT_FISCAL_CONFIG.headerCompany;
+  const isDefaultRif =
+    !cfg.headerRIF.trim() || cfg.headerRIF === DEFAULT_FISCAL_CONFIG.headerRIF;
+  const isDefaultAddress =
+    !cfg.headerAddress.trim() || cfg.headerAddress === DEFAULT_FISCAL_CONFIG.headerAddress;
+
+  return {
+    ...cfg,
+    headerCompany:
+      isDefaultCompany && store.storeName.trim()
+        ? store.storeName.trim().toUpperCase()
+        : cfg.headerCompany,
+    headerRIF:
+      isDefaultRif && store.rif && store.rif.trim()
+        ? store.rif.trim().toUpperCase()
+        : isDefaultRif && store.registeredOwnerName
+          ? cfg.headerRIF
+          : cfg.headerRIF,
+    headerAddress:
+      isDefaultAddress && store.physicalAddress && store.physicalAddress.trim()
+        ? store.physicalAddress.trim()
+        : cfg.headerAddress,
+  };
 };
 
 /**
@@ -116,14 +149,19 @@ export const generateBematechCommandStream = (
   });
 
   const isForeignCurrency = sale.paymentMethod === 'Efectivo USD' || sale.paymentMethod === 'Zelle';
-  const igtf = isForeignCurrency ? (sale.subtotalUSD * 0.03).toFixed(2) : '0.00';
-  if (parseFloat(igtf) > 0) {
+  const hasExplicitIgtf = typeof sale.igtfAmountUSD === 'number' || typeof sale.igtfRate === 'number';
+  const igtfNum = hasExplicitIgtf
+    ? (sale.igtfAmountUSD ?? sale.subtotalUSD * (sale.igtfRate || 0))
+    : isForeignCurrency
+      ? sale.subtotalUSD * 0.03
+      : 0;
+  if (igtfNum > 0) {
     lines.push(`FS_AplicaAcrescimoDescontoItem(0,"A","%",3.00,"IGTF 3% DIVISAS")`);
   }
 
   lines.push(`FS_IniciaFechamentoCupom("A","%",0.00)`);
-  lines.push(`FS_EfetuaFormaPagamento("${sale.paymentMethod}",${(sale.subtotalUSD + parseFloat(igtf)).toFixed(2)})`);
-  lines.push(`FS_TerminaFechamentoCupom("GRACIAS POR SU COMPRA - LA TABERNA LIONS GOLD")`);
+  lines.push(`FS_EfetuaFormaPagamento("${sale.paymentMethod}",${(sale.subtotalUSD + igtfNum).toFixed(2)})`);
+  lines.push(`FS_TerminaFechamentoCupom("GRACIAS POR SU COMPRA - SMITH SOLUTIONS E-COMMERCE")`);
 
   return lines.join('\n');
 };
@@ -145,13 +183,18 @@ export const generateEpsonCommandStream = (
   });
 
   const isForeignCurrency = sale.paymentMethod === 'Efectivo USD' || sale.paymentMethod === 'Zelle';
-  const igtf = isForeignCurrency ? (sale.subtotalUSD * 0.03).toFixed(2) : '0.00';
-  if (parseFloat(igtf) > 0) {
-    lines.push(`@FACTPERCEPCION|IGTF 3% PERCEPCION DIVISAS|${igtf}|`);
+  const hasExplicitIgtf = typeof sale.igtfAmountUSD === 'number' || typeof sale.igtfRate === 'number';
+  const igtfNum = hasExplicitIgtf
+    ? (sale.igtfAmountUSD ?? sale.subtotalUSD * (sale.igtfRate || 0))
+    : isForeignCurrency
+      ? sale.subtotalUSD * 0.03
+      : 0;
+  if (igtfNum > 0) {
+    lines.push(`@FACTPERCEPCION|IGTF 3% PERCEPCION DIVISAS|${igtfNum.toFixed(2)}|`);
   }
 
   lines.push(`@FACTSUBTOTAL`);
-  lines.push(`@FACTPAGO|${sale.paymentMethod}|${(sale.subtotalUSD + parseFloat(igtf)).toFixed(2)}|`);
+  lines.push(`@FACTPAGO|${sale.paymentMethod}|${(sale.subtotalUSD + igtfNum).toFixed(2)}|`);
   lines.push(`@FACTCIERRA`);
 
   return lines.join('\n');
@@ -256,15 +299,16 @@ export const generateReportZCommand = (
  */
 export const downloadFiscalSpoolerFile = (
   content: string,
-  fileName: string = 'FacturaFiscal_LionsGold.txt'
+  fileName: string = 'FacturaFiscal_SmithSolutions.txt'
 ) => {
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 };

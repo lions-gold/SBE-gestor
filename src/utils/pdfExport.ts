@@ -1,6 +1,13 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Sale, StoreCartItem, StoreOrder, StoreOrderItem, StoreTenant } from '../types';
+import {
+  FiscalPrinterConfig,
+  Sale,
+  StoreCartItem,
+  StoreOrder,
+  StoreOrderItem,
+  StoreTenant,
+} from '../types';
 import { SupportedLanguage } from '../i18n/translations';
 import {
   translateOrderStatusLabel,
@@ -23,6 +30,72 @@ function resolvePdfLang(lang: SupportedLanguage = 'es'): 'es' | 'en' {
 
 function pdfText(pdfLang: 'es' | 'en', es: string, en: string): string {
   return pdfLang === 'en' ? en : es;
+}
+
+export function getLastAutoTableFinalY(doc: jsPDF, fallbackY: number): number {
+  const maybeTable = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable;
+  return typeof maybeTable?.finalY === 'number' ? maybeTable.finalY : fallbackY;
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function resolveFiscalSaleAmounts(sale: Sale, fallbackExchangeRate = 1): {
+  subtotalUSD: number;
+  baseUSD: number;
+  ivaUSD: number;
+  igtfUSD: number;
+  totalUSD: number;
+  exchangeRate: number;
+  totalBs: number;
+} {
+  const subtotalUSD = Number(sale.subtotalUSD || 0);
+  const baseUSD =
+    typeof sale.baseAmountUSD === 'number' && sale.baseAmountUSD > 0
+      ? sale.baseAmountUSD
+      : subtotalUSD / 1.16;
+  const ivaUSD =
+    typeof sale.ivaUSD === 'number' && sale.ivaUSD >= 0
+      ? sale.ivaUSD
+      : Math.max(0, subtotalUSD - baseUSD);
+  const isForeignByName =
+    sale.paymentMethod === 'Efectivo USD' || sale.paymentMethod === 'Zelle';
+  const hasExplicitIgtf =
+    typeof sale.igtfAmountUSD === 'number' || typeof sale.igtfRate === 'number';
+  const igtfUSD = hasExplicitIgtf
+    ? (sale.igtfAmountUSD ?? subtotalUSD * (sale.igtfRate || 0))
+    : isForeignByName
+      ? subtotalUSD * 0.03
+      : 0;
+  const totalUSD =
+    typeof sale.totalWithIgtfUSD === 'number' && sale.totalWithIgtfUSD > 0
+      ? sale.totalWithIgtfUSD
+      : subtotalUSD + igtfUSD;
+  const rate =
+    typeof sale.exchangeRate === 'number' && sale.exchangeRate > 0
+      ? sale.exchangeRate
+      : fallbackExchangeRate > 0
+        ? fallbackExchangeRate
+        : 1;
+  const totalBs =
+    typeof sale.totalWithIgtfBs === 'number' && sale.totalWithIgtfBs > 0
+      ? sale.totalWithIgtfBs
+      : totalUSD * rate;
+  return {
+    subtotalUSD,
+    baseUSD,
+    ivaUSD,
+    igtfUSD,
+    totalUSD,
+    exchangeRate: rate,
+    totalBs,
+  };
 }
 
 function isIOSStandalonePWA(): boolean {
@@ -100,12 +173,91 @@ export function savePdfResilient(doc: jsPDF, filename: string): void {
 }
 
 /**
- * Exports full batch sales report to PDF
+ * Opens the browser print dialog directly with the generated PDF document (hidden iframe, no popup window).
+ * Falls back cleanly to resilient PDF download on iOS Standalone PWA or restricted viewers.
+ */
+export function printPdfDocumentResilient(doc: jsPDF, filename: string): void {
+  if (typeof document === 'undefined' || isIOSStandalonePWA()) {
+    savePdfResilient(doc, filename);
+    return;
+  }
+
+  try {
+    doc.autoPrint({ variant: 'non-conform' });
+    const blob = doc.output('blob');
+    const url = URL.createObjectURL(blob);
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '1px';
+    iframe.style.height = '1px';
+    iframe.style.border = '0';
+    iframe.style.opacity = '0';
+    iframe.style.pointerEvents = 'none';
+
+    let printed = false;
+    const cleanup = () => {
+      setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+        URL.revokeObjectURL(url);
+      }, 60_000);
+    };
+
+    const triggerPrint = () => {
+      if (printed) return;
+      printed = true;
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch {
+        savePdfResilient(doc, filename);
+      } finally {
+        cleanup();
+      }
+    };
+
+    iframe.onload = () => {
+      setTimeout(triggerPrint, 250);
+    };
+    iframe.onerror = () => {
+      printed = true;
+      cleanup();
+      savePdfResilient(doc, filename);
+    };
+
+    iframe.src = url;
+    document.body.appendChild(iframe);
+
+    setTimeout(() => {
+      if (!printed) {
+        triggerPrint();
+      }
+    }, 1400);
+  } catch {
+    savePdfResilient(doc, filename);
+  }
+}
+
+export interface SalesReportPdfOptions {
+  store?: StoreTenant | null;
+  fiscalConfig?: FiscalPrinterConfig | null;
+  periodLabel?: string;
+  printImmediately?: boolean;
+  titleOverride?: string;
+}
+
+/**
+ * Exports full batch sales report to a print-ready SENIAT fiscal PDF document
  */
 export function exportSalesReportPDF(
   sales: Sale[],
   exchangeRate: number,
-  lang: SupportedLanguage = 'es'
+  lang: SupportedLanguage = 'es',
+  options?: SalesReportPdfOptions
 ): void {
   const pdfLang = resolvePdfLang(lang);
   const tPdf = (es: string, en: string) => pdfText(pdfLang, es, en);
@@ -114,6 +266,26 @@ export function exportSalesReportPDF(
     unit: 'mm',
     format: 'a4',
   });
+
+  const store = options?.store;
+  const fiscalCfg = options?.fiscalConfig;
+  const issuerName =
+    store?.storeName?.trim() ||
+    fiscalCfg?.headerCompany?.trim() ||
+    'SMITH SOLUTIONS E-COMMERCE';
+  const issuerRif =
+    store?.rif?.trim() ||
+    fiscalCfg?.headerRIF?.trim() ||
+    tPdf('No registrado', 'Not on file');
+  const issuerAddress =
+    store?.physicalAddress?.trim() ||
+    fiscalCfg?.headerAddress?.trim() ||
+    'Caracas, Venezuela';
+  const issuerContact = store?.businessWhatsapp?.trim() || '+58 422 027 3766';
+  const fiscalSerial = fiscalCfg?.serialNumber?.trim() || 'HKA0084920';
+  const zNumber = fiscalCfg
+    ? `Z-${String(fiscalCfg.currentZReport).padStart(4, '0')}`
+    : 'Z-0042';
 
   const now = new Date();
   const dateFormatted = now.toLocaleDateString(VENEZUELA_LOCALE, {
@@ -128,105 +300,46 @@ export function exportSalesReportPDF(
     minute: '2-digit',
   });
 
-  const totalUSD = sales.reduce((acc, s) => acc + s.subtotalUSD, 0);
-  const totalBs = sales.reduce((acc, s) => acc + s.subtotalBs, 0);
+  let totalSubtotalUSD = 0;
+  let totalBaseUSD = 0;
+  let totalIvaUSD = 0;
+  let totalIgtfUSD = 0;
+  let totalFinalUSD = 0;
+  let totalFinalBs = 0;
 
-  // Brand Header Background
-  doc.setFillColor(15, 23, 42); // slate-900
-  doc.rect(0, 0, 210, 38, 'F');
+  const byMethodMap: Record<
+    string,
+    { count: number; baseUSD: number; ivaUSD: number; igtfUSD: number; totalUSD: number; totalBs: number }
+  > = {};
 
-  // Gold accent bar
-  doc.setFillColor(217, 119, 6); // amber-600
-  doc.rect(0, 38, 210, 2, 'F');
+  const tableData = sales.map((sale, idx) => {
+    const amounts = resolveFiscalSaleAmounts(sale, exchangeRate);
+    totalSubtotalUSD += amounts.subtotalUSD;
+    totalBaseUSD += amounts.baseUSD;
+    totalIvaUSD += amounts.ivaUSD;
+    totalIgtfUSD += amounts.igtfUSD;
+    totalFinalUSD += amounts.totalUSD;
+    totalFinalBs += amounts.totalBs;
 
-  // Brand Title
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('SMITH SOLUTIONS E-COMMERCE', 14, 15);
+    const methodKey = (sale.paymentMethod || 'Otro').trim() || 'Otro';
+    if (!byMethodMap[methodKey]) {
+      byMethodMap[methodKey] = {
+        count: 0,
+        baseUSD: 0,
+        ivaUSD: 0,
+        igtfUSD: 0,
+        totalUSD: 0,
+        totalBs: 0,
+      };
+    }
+    byMethodMap[methodKey].count += 1;
+    byMethodMap[methodKey].baseUSD += amounts.baseUSD;
+    byMethodMap[methodKey].ivaUSD += amounts.ivaUSD;
+    byMethodMap[methodKey].igtfUSD += amounts.igtfUSD;
+    byMethodMap[methodKey].totalUSD += amounts.totalUSD;
+    byMethodMap[methodKey].totalBs += amounts.totalBs;
 
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(217, 119, 6);
-  doc.text(
-    tPdf(
-      'E-Commerce, Almacenes & Punto de Venta Multidivisa',
-      'E-Commerce, Warehouses & Multi-Currency POS'
-    ),
-    14,
-    21
-  );
-
-  doc.setTextColor(148, 163, 184); // slate-400
-  doc.setFontSize(8.5);
-  doc.text(
-    tPdf(
-      'Software por Smith Bussines Solutions 2026 | +58 422 027 3766',
-      'Software by Smith Bussines Solutions 2026 | +58 422 027 3766'
-    ),
-    14,
-    27
-  );
-  doc.text(
-    tPdf(
-      'Correo: empresaalhadiqainvest@gmail.com | Venezuela',
-      'Email: empresaalhadiqainvest@gmail.com | Venezuela'
-    ),
-    14,
-    32
-  );
-
-  // Date and Rate in top right
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.text(`${tPdf('Fecha', 'Date')}: ${dateFormatted} - ${timeFormatted}`, 196, 16, { align: 'right' });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(251, 191, 36); // amber-400
-  doc.text(`${tPdf('Tasa BCV Aplicada', 'Applied BCV Rate')}: ${exchangeRate.toFixed(2)} Bs/USD`, 196, 23, { align: 'right' });
-
-  doc.setTextColor(148, 163, 184);
-  doc.text(`${tPdf('Total Órdenes', 'Total Orders')}: ${sales.length}`, 196, 30, { align: 'right' });
-
-  // Summary Metrics Cards Area
-  doc.setFillColor(248, 250, 252); // slate-50
-  doc.setDrawColor(226, 232, 240); // slate-200
-  doc.roundedRect(14, 46, 182, 20, 2, 2, 'FD');
-
-  doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139); // slate-500
-  doc.text(
-    tPdf(
-      'REPORTE GENERAL DE FACTURACIÓN Y VENTAS REGISTRADAS',
-      'GENERAL BILLING & RECORDED SALES REPORT'
-    ),
-    18,
-    52
-  );
-
-  doc.setFontSize(11);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text(
-    `${tPdf('Total Facturado USD', 'Total Billed USD')}: $${totalUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })} USD`,
-    18,
-    61
-  );
-
-  doc.setTextColor(180, 83, 9); // amber-700
-  doc.text(
-    `${tPdf('Total en Bolívares', 'Total in Bs.')}: ${totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.`,
-    110,
-    61
-  );
-
-  // Table Body using autoTable
-  const tableData = sales.map((sale) => [
-    sale.receiptNumber,
-    sale.date,
-    sale.customerName,
-    sale.items
+    const itemsSummary = sale.items
       .map(
         (i) =>
           `${i.quantity}x ${i.product.name}${
@@ -235,80 +348,284 @@ export function exportSalesReportPDF(
               : ''
           }`
       )
-      .join('\n'),
-    translatePaymentMethodLabel(sale.paymentMethod, pdfLang),
-    `$${sale.subtotalUSD.toFixed(2)}`,
-    `${sale.subtotalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.`,
+      .join(', ');
+
+    return [
+      idx + 1,
+      sale.date,
+      `${sale.fiscalInvoiceNumber || sale.receiptNumber}\n${tPdf('Ctrl', 'Ctrl')}: ${sale.fiscalControlNumber || '00-000001'}`,
+      `${sale.customerName}\n${sale.customerRIF || 'V-00000000-0'}`,
+      itemsSummary,
+      translatePaymentMethodLabel(sale.paymentMethod, pdfLang),
+      `$${amounts.baseUSD.toFixed(2)}`,
+      `$${amounts.ivaUSD.toFixed(2)}`,
+      amounts.igtfUSD > 0 ? `$${amounts.igtfUSD.toFixed(2)}` : '-',
+      `$${amounts.totalUSD.toFixed(2)}`,
+      `${amounts.totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.`,
+    ];
+  });
+
+  // Fiscal Header Band
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 210, 44, 'F');
+  doc.setFillColor(217, 119, 6);
+  doc.rect(0, 44, 210, 2, 'F');
+
+  let leftOffsetX = 14;
+  if (store?.logoUrl && store.logoUrl.startsWith('data:image/')) {
+    try {
+      const format = store.logoUrl.includes('image/png') ? 'PNG' : 'JPEG';
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(14, 7, 26, 26, 2.5, 2.5, 'F');
+      doc.addImage(store.logoUrl, format, 15, 8, 24, 24);
+      leftOffsetX = 45;
+    } catch {
+      leftOffsetX = 14;
+    }
+  }
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text(issuerName.toUpperCase(), leftOffsetX, 13);
+
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(251, 191, 36);
+  doc.text(
+    options?.titleOverride ||
+      tPdf(
+        'REPORTE FISCAL DE VENTAS · FORMATO SENIAT PARA IMPRESIÓN',
+        'FISCAL SALES REPORT · PRINT-READY SENIAT FORMAT'
+      ),
+    leftOffsetX,
+    19
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(203, 213, 225);
+  doc.setFontSize(7.8);
+  doc.text(
+    `RIF: ${issuerRif}  ·  ${tPdf('Máq. Fiscal', 'Fiscal Printer')}: ${fiscalSerial}  ·  ${tPdf('Ref. Z', 'Z-Ref')}: ${zNumber}`,
+    leftOffsetX,
+    25
+  );
+  const addressLine = doc.splitTextToSize(`${issuerAddress}  ·  Tel: ${issuerContact}`, 95);
+  doc.text(addressLine.slice(0, 2), leftOffsetX, 31);
+
+  // Top-right Fiscal Meta
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text(`${tPdf('Emisión', 'Issued')}: ${dateFormatted} ${timeFormatted}`, 196, 13, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(251, 191, 36);
+  doc.text(`${tPdf('Tasa BCV', 'BCV Rate')}: ${exchangeRate.toFixed(2)} Bs/USD`, 196, 19, { align: 'right' });
+  doc.setTextColor(203, 213, 225);
+  doc.text(
+    `${tPdf('Período', 'Period')}: ${options?.periodLabel || tPdf('Todas las ventas', 'All recorded sales')}`,
+    196,
+    25,
+    { align: 'right' }
+  );
+  doc.text(`${tPdf('Comprobantes', 'Receipts')}: ${sales.length}`, 196, 31, { align: 'right' });
+
+  // Fiscal Tax Breakdown Summary Box
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(14, 50, 182, 26, 2, 2, 'FD');
+
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    tPdf(
+      'RESUMEN TRIBUTARIO CONSOLIDADO (BASE IMPONIBLE + IVA 16% + IGTF 3% DIVISAS)',
+      'CONSOLIDATED TAX SUMMARY (TAXABLE BASE + 16% VAT + 3% FX IGTF)'
+    ),
+    18,
+    56
+  );
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${tPdf('Base Imponible (16%)', 'Taxable Base (16%)')}:`, 18, 63);
+  doc.text(`$${totalBaseUSD.toFixed(2)}`, 18, 69);
+
+  doc.text(`${tPdf('IVA Débito (16%)', 'Output VAT (16%)')}:`, 58, 63);
+  doc.text(`$${totalIvaUSD.toFixed(2)}`, 58, 69);
+
+  doc.setTextColor(180, 83, 9);
+  doc.text(`${tPdf('IGTF 3% Divisas', '3% FX IGTF')}:`, 96, 63);
+  doc.text(`$${totalIgtfUSD.toFixed(2)}`, 96, 69);
+
+  doc.setTextColor(4, 120, 87);
+  doc.text(`${tPdf('Total Facturado USD', 'Total Billed USD')}:`, 132, 63);
+  doc.text(`$${totalFinalUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 132, 69);
+
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${tPdf('Equivalente Bs.', 'Bs. Equivalent')}:`, 192, 63, { align: 'right' });
+  doc.text(`${totalFinalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.`, 192, 69, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    `${tPdf('Ventas netas s/IGTF', 'Net sales excl. IGTF')}: $${totalSubtotalUSD.toFixed(2)} USD  ·  ${tPdf('IVA en Bs.', 'VAT in Bs.')}: ${(totalIvaUSD * exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.  ·  ${tPdf('IGTF en Bs.', 'IGTF in Bs.')}: ${(totalIgtfUSD * exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.`,
+    18,
+    74
+  );
+
+  // Payment Method Breakdown Table
+  const methodRows = Object.entries(byMethodMap).map(([method, m]) => [
+    translatePaymentMethodLabel(method, pdfLang),
+    m.count,
+    `$${m.baseUSD.toFixed(2)}`,
+    `$${m.ivaUSD.toFixed(2)}`,
+    m.igtfUSD > 0 ? `$${m.igtfUSD.toFixed(2)}` : '-',
+    `$${m.totalUSD.toFixed(2)}`,
+    `${m.totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.`,
   ]);
 
-  autoTable(doc, {
-    startY: 72,
-    head: [
-      [
-        tPdf('Recibo #', 'Receipt #'),
-        tPdf('Fecha', 'Date'),
-        tPdf('Cliente', 'Customer'),
-        tPdf('Productos Vendidos', 'Items Sold'),
-        tPdf('Método', 'Method'),
+  if (methodRows.length > 0) {
+    autoTable(doc, {
+      startY: 80,
+      head: [[
+        tPdf('Resumen por Método de Pago', 'Summary by Payment Method'),
+        tPdf('Ops', 'Ops'),
+        tPdf('Base 16%', 'Base 16%'),
+        tPdf('IVA 16%', 'VAT 16%'),
+        tPdf('IGTF 3%', 'IGTF 3%'),
         'Total USD',
         'Total Bs.',
-      ],
-    ],
+      ]],
+      body: methodRows,
+      theme: 'grid',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [251, 191, 36],
+        fontSize: 7.2,
+        fontStyle: 'bold',
+      },
+      styles: {
+        fontSize: 7,
+        cellPadding: 1.8,
+        textColor: [30, 41, 59],
+      },
+      columnStyles: {
+        0: { cellWidth: 46, fontStyle: 'bold' },
+        1: { cellWidth: 14, halign: 'center' },
+        2: { cellWidth: 22, halign: 'right' },
+        3: { cellWidth: 22, halign: 'right' },
+        4: { cellWidth: 22, halign: 'right' },
+        5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
+        6: { cellWidth: 32, halign: 'right' },
+      },
+    });
+  }
+
+  const detailStartY = methodRows.length > 0 ? getLastAutoTableFinalY(doc, 80) + 5 : 80;
+
+  autoTable(doc, {
+    startY: detailStartY,
+    head: [[
+      '#',
+      tPdf('Fecha/Hora', 'Date/Time'),
+      tPdf('Factura / Control', 'Invoice / Ctrl'),
+      tPdf('Cliente / RIF', 'Customer / ID'),
+      tPdf('Detalle', 'Items'),
+      tPdf('Método', 'Method'),
+      'Base',
+      'IVA',
+      'IGTF',
+      'Total $',
+      'Total Bs.',
+    ]],
     body: tableData,
     theme: 'grid',
     headStyles: {
       fillColor: [15, 23, 42],
-      textColor: [251, 191, 36], // amber-400
-      fontSize: 8,
+      textColor: [251, 191, 36],
+      fontSize: 6.8,
       fontStyle: 'bold',
-      halign: 'left',
     },
     columnStyles: {
-      0: { fontStyle: 'bold', cellWidth: 26 },
-      1: { cellWidth: 24, fontSize: 7.5 },
-      2: { cellWidth: 28, fontSize: 8 },
-      3: { cellWidth: 46, fontSize: 7.5 },
-      4: { cellWidth: 20, fontSize: 7.5 },
-      5: { halign: 'right', fontStyle: 'bold', cellWidth: 18 },
-      6: { halign: 'right', fontSize: 7.5, cellWidth: 20 },
+      0: { cellWidth: 7, halign: 'center', fontSize: 6.5 },
+      1: { cellWidth: 20, fontSize: 6.3 },
+      2: { cellWidth: 23, fontStyle: 'bold', fontSize: 6.3 },
+      3: { cellWidth: 24, fontSize: 6.5 },
+      4: { cellWidth: 28, fontSize: 6.3 },
+      5: { cellWidth: 17, fontSize: 6.3 },
+      6: { cellWidth: 12, halign: 'right', fontSize: 6.5 },
+      7: { cellWidth: 11, halign: 'right', fontSize: 6.5 },
+      8: { cellWidth: 11, halign: 'right', fontSize: 6.5 },
+      9: { cellWidth: 14, halign: 'right', fontStyle: 'bold', fontSize: 6.8 },
+      10: { cellWidth: 15, halign: 'right', fontSize: 6.3 },
     },
     styles: {
-      fontSize: 8,
-      cellPadding: 2.5,
+      fontSize: 6.5,
+      cellPadding: 1.6,
       valign: 'middle',
       textColor: [30, 41, 59],
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
-    foot: [
-      [
-        tPdf('TOTAL GENERAL', 'GRAND TOTAL'),
-        '',
-        '',
-        `${sales.length} ${tPdf('órdenes', 'orders')}`,
-        '',
-        `$${totalUSD.toFixed(2)}`,
-        `${totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.`,
-      ],
-    ],
+    foot: [[
+      '',
+      tPdf('TOTALES', 'TOTALS'),
+      `${sales.length} ${tPdf('docs', 'docs')}`,
+      '',
+      '',
+      '',
+      `$${totalBaseUSD.toFixed(2)}`,
+      `$${totalIvaUSD.toFixed(2)}`,
+      `$${totalIgtfUSD.toFixed(2)}`,
+      `$${totalFinalUSD.toFixed(2)}`,
+      `${totalFinalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`,
+    ]],
     footStyles: {
       fillColor: [241, 245, 249],
       textColor: [15, 23, 42],
       fontStyle: 'bold',
-      fontSize: 8.5,
+      fontSize: 6.8,
     },
   });
+
+  // Fiscal Authorization & Audit Signature Block
+  let signY = getLastAutoTableFinalY(doc, detailStartY) + 12;
+  if (signY > 255) {
+    doc.addPage('a4', 'portrait');
+    signY = 30;
+  }
+  doc.setDrawColor(148, 163, 184);
+  doc.line(20, signY + 10, 82, signY + 10);
+  doc.line(128, signY + 10, 190, signY + 10);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    tPdf('Firma Responsable / Cajero(a)', 'Responsible Cashier Signature'),
+    51,
+    signY + 15,
+    { align: 'center' }
+  );
+  doc.text(
+    tPdf('Firma y Sello Administración / Auditoría', 'Management / Audit Stamp & Sign'),
+    159,
+    signY + 15,
+    { align: 'center' }
+  );
 
   const pageCount = (doc as unknown as { internal: { getNumberOfPages: () => number } }).internal.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
-    doc.setFontSize(7.5);
+    doc.setFontSize(7);
     doc.setTextColor(148, 163, 184);
     doc.text(
       tPdf(
-        `Página ${i} de ${pageCount} · Documento emitido por Smith Solutions E-Commerce · Por Smith Bussines Solutions 2026`,
-        `Page ${i} of ${pageCount} · Issued by Smith Solutions E-Commerce · By Smith Bussines Solutions 2026`
+        `Página ${i} de ${pageCount} · Formato Fiscal SENIAT · ${issuerName} (RIF: ${issuerRif}) · Smith Solutions E-Commerce`,
+        `Page ${i} of ${pageCount} · SENIAT Fiscal Format · ${issuerName} (Tax ID: ${issuerRif}) · Smith Solutions E-Commerce`
       ),
       105,
       290,
@@ -316,8 +633,13 @@ export function exportSalesReportPDF(
     );
   }
 
-  const filename = `reporte_ventas_smith_solutions_${getCaracasDateString(now)}.pdf`;
-  savePdfResilient(doc, filename);
+  const slugPrefix = store?.slug ? `${store.slug}_` : '';
+  const filename = `reporte_fiscal_ventas_${slugPrefix}${getCaracasDateString(now)}.pdf`;
+  if (options?.printImmediately) {
+    printPdfDocumentResilient(doc, filename);
+  } else {
+    savePdfResilient(doc, filename);
+  }
 }
 
 /**
@@ -459,11 +781,14 @@ export function exportSingleReceiptPDF(
     },
   });
 
-  // Calculate position after table
-  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
-
+  // Calculate position after table with A5 page-break protection (A5 height = 210mm)
+  let finalY = getLastAutoTableFinalY(doc, 60) + 4;
   const hasIgtf = Boolean(sale.igtfAmountUSD && sale.igtfAmountUSD > 0);
   const totalBoxHeight = hasIgtf ? 30 : 22;
+  if (finalY + totalBoxHeight + 16 > 205) {
+    doc.addPage('a5', 'portrait');
+    finalY = 14;
+  }
 
   // Totals Box
   doc.setFillColor(241, 245, 249);
@@ -569,9 +894,9 @@ export function printReceiptTicket(
     .map(
       (item) => `
       <tr>
-        <td style="padding: 4px 0; text-align: left;">${item.quantity}x ${item.product.name}${
+        <td style="padding: 4px 0; text-align: left;">${item.quantity}x ${escapeHtml(item.product.name)}${
           item.selectedSize
-            ? ` [${sizeLabel}: ${translateSizeTokenLabel(item.selectedSize, lang)}]`
+            ? ` [${escapeHtml(sizeLabel)}: ${escapeHtml(translateSizeTokenLabel(item.selectedSize, lang))}]`
             : ''
         }</td>
         <td style="padding: 4px 0; text-align: right; font-weight: bold;">$${(item.quantity * item.product.priceUSD).toFixed(2)}</td>
@@ -586,7 +911,7 @@ export function printReceiptTicket(
     <html lang="${htmlLang}">
       <head>
         <meta charset="UTF-8" />
-        <title>${trPrint('Recibo', 'Receipt', '收据')} ${sale.receiptNumber}</title>
+        <title>${escapeHtml(trPrint('Recibo', 'Receipt', '收据'))} ${escapeHtml(sale.receiptNumber)}</title>
         <style>
           body {
             font-family: 'Courier New', Courier, monospace;
@@ -643,12 +968,12 @@ export function printReceiptTicket(
         <div class="header">
           <div class="title">SMITH SOLUTIONS E-COMMERCE</div>
           <div class="subtitle">RIF: J-50129384-7 • Caracas, Venezuela</div>
-          <div class="subtitle">${trPrint('Recibo', 'Receipt', '收据')}: ${sale.receiptNumber}</div>
-          ${sale.fiscalInvoiceNumber ? `<div class="subtitle" style="font-weight: bold; color: #b45309;">${trPrint('FACTURA FISCAL', 'FISCAL INVOICE', '税控发票')}: ${sale.fiscalInvoiceNumber}</div>` : ''}
-          <div class="subtitle">${trPrint('Fecha', 'Date', '日期')}: ${sale.date}</div>
-          <div class="subtitle">${trPrint('Cliente', 'Customer', '客户')}: ${sale.customerName}</div>
-          <div class="subtitle">${trPrint('RIF / C.I.', 'Tax ID', '税号/证件')}: ${sale.customerRIF || 'V-00000000-0'}</div>
-          <div class="subtitle">${trPrint('Método', 'Method', '支付方式')}: ${translatedMethod}</div>
+          <div class="subtitle">${escapeHtml(trPrint('Recibo', 'Receipt', '收据'))}: ${escapeHtml(sale.receiptNumber)}</div>
+          ${sale.fiscalInvoiceNumber ? `<div class="subtitle" style="font-weight: bold; color: #b45309;">${escapeHtml(trPrint('FACTURA FISCAL', 'FISCAL INVOICE', '税控发票'))}: ${escapeHtml(sale.fiscalInvoiceNumber)}</div>` : ''}
+          <div class="subtitle">${escapeHtml(trPrint('Fecha', 'Date', '日期'))}: ${escapeHtml(sale.date)}</div>
+          <div class="subtitle">${escapeHtml(trPrint('Cliente', 'Customer', '客户'))}: ${escapeHtml(sale.customerName)}</div>
+          <div class="subtitle">${escapeHtml(trPrint('RIF / C.I.', 'Tax ID', '税号/证件'))}: ${escapeHtml(sale.customerRIF || 'V-00000000-0')}</div>
+          <div class="subtitle">${escapeHtml(trPrint('Método', 'Method', '支付方式'))}: ${escapeHtml(translatedMethod)}</div>
         </div>
 
         <table>

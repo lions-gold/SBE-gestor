@@ -497,6 +497,7 @@ export const WarehouseApp: React.FC<WarehouseAppProps> = ({
                 <POSModule
                   products={products}
                   exchangeRate={exchangeRate}
+                  activeStore={activeStore}
                   onCompleteSale={onCompleteSale}
                   onOpenScanner={onOpenScanner}
                   customPaymentMethods={posCustomPaymentMethods}
@@ -524,6 +525,7 @@ export const WarehouseApp: React.FC<WarehouseAppProps> = ({
                   sales={sales}
                   purchases={purchases}
                   closings={closings}
+                  activeStore={activeStore}
                   onPurchasesChange={onPurchasesChange}
                   onClosingsChange={onClosingsChange}
                   onClosingCompleted={handleDailyClosingEmail}

@@ -1,12 +1,26 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Sale, PurchaseInvoice, CashClosingRecord, InventoryAuditLog } from '../types';
+import {
+  CashClosingRecord,
+  CashMovement,
+  FiscalPrinterConfig,
+  InventoryAuditLog,
+  PurchaseInvoice,
+  Sale,
+  StoreTenant,
+} from '../types';
 import {
   VENEZUELA_LOCALE,
   VENEZUELA_TIMEZONE,
   getCaracasDateString,
 } from './venezuelaTime';
-import { saveBlobResilient, savePdfResilient } from './pdfExport';
+import {
+  getLastAutoTableFinalY,
+  printPdfDocumentResilient,
+  resolveFiscalSaleAmounts,
+  saveBlobResilient,
+  savePdfResilient,
+} from './pdfExport';
 import { SupportedLanguage } from '../i18n/translations';
 import {
   translateAuditTypeLabel,
@@ -53,24 +67,16 @@ export const exportLibroVentasCSV = (
   ];
 
   const rows = sales.map((sale, index) => {
-    const subtotal = sale.subtotalUSD;
-    const isForeignByName = sale.paymentMethod === 'Efectivo USD' || sale.paymentMethod === 'Zelle';
-    const hasExplicitIgtf = typeof sale.igtfAmountUSD === 'number' || typeof sale.igtfRate === 'number';
-    const igtfUSD = hasExplicitIgtf
-      ? (sale.igtfAmountUSD ?? subtotal * (sale.igtfRate || 0))
-      : isForeignByName
-        ? subtotal * 0.03
-        : 0;
-    const isForeign = igtfUSD > 0 || isForeignByName;
-    // Venezuelan retail standard: Base = subtotal / 1.16, IVA = subtotal - Base
-    const baseUSD = subtotal / 1.16;
-    const ivaUSD = subtotal - baseUSD;
-    const totalUSD = subtotal + igtfUSD;
+    const amounts = resolveFiscalSaleAmounts(sale, exchangeRate);
+    const isForeign =
+      amounts.igtfUSD > 0 ||
+      sale.paymentMethod === 'Efectivo USD' ||
+      sale.paymentMethod === 'Zelle';
 
-    const baseBs = baseUSD * exchangeRate;
-    const ivaBs = ivaUSD * exchangeRate;
-    const igtfBs = igtfUSD * exchangeRate;
-    const totalBs = totalUSD * exchangeRate;
+    const baseBs = amounts.baseUSD * amounts.exchangeRate;
+    const ivaBs = amounts.ivaUSD * amounts.exchangeRate;
+    const igtfBs = amounts.igtfUSD * amounts.exchangeRate;
+    const totalBs = amounts.totalBs;
 
     return [
       index + 1,
@@ -80,13 +86,13 @@ export const exportLibroVentasCSV = (
       `"${sale.fiscalInvoiceNumber || `FACT-${String(index + 101).padStart(6, '0')}`}"`,
       `"${sale.fiscalControlNumber || `00-${String(index + 201).padStart(6, '0')}`}"`,
       `"${sale.fiscalZReportNumber || 'Z-0042'}"`,
-      totalUSD.toFixed(2),
+      amounts.totalUSD.toFixed(2),
       totalBs.toFixed(2),
       '0.00',
       baseBs.toFixed(2),
       '16%',
       ivaBs.toFixed(2),
-      isForeign ? subtotal.toFixed(2) : '0.00',
+      isForeign ? amounts.subtotalUSD.toFixed(2) : '0.00',
       igtfBs.toFixed(2),
       `"${translatePaymentMethodLabel(sale.paymentMethod, lang)}"`
     ].join(',');
@@ -162,18 +168,36 @@ export const exportLibroComprasCSV = (
   );
 };
 
+export interface LibroVentasPdfOptions {
+  store?: StoreTenant | null;
+  fiscalConfig?: FiscalPrinterConfig | null;
+  printImmediately?: boolean;
+}
+
 /**
- * Generates and downloads the Official SENIAT Libro de Ventas (PDF)
+ * Generates and downloads (or prints) the Official SENIAT Libro de Ventas (PDF)
  */
 export const exportLibroVentasPDF = (
   sales: Sale[],
   exchangeRate: number,
   monthName?: string,
-  lang: SupportedLanguage = 'es'
+  lang: SupportedLanguage = 'es',
+  options?: LibroVentasPdfOptions
 ) => {
   const pLang = resolvePdfLang(lang);
   const periodLabel = monthName || L(pLang, 'Periodo Actual', 'Current Period', 'Current Period');
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
+  const store = options?.store;
+  const fiscalCfg = options?.fiscalConfig;
+  const issuerName =
+    store?.storeName?.trim() ||
+    fiscalCfg?.headerCompany?.trim() ||
+    'SMITH SOLUTIONS E-COMMERCE';
+  const issuerRif =
+    store?.rif?.trim() ||
+    fiscalCfg?.headerRIF?.trim() ||
+    (pLang === 'es' ? 'No registrado' : 'Not on file');
+  const fiscalSerial = fiscalCfg?.serialNumber?.trim() || 'HKA0084920';
 
   // Header SENIAT
   doc.setFillColor(15, 23, 42); // slate-900
@@ -182,7 +206,7 @@ export const exportLibroVentasPDF = (
   doc.setTextColor(245, 158, 11); // amber-500
   doc.setFontSize(14);
   doc.setFont('helvetica', 'bold');
-  doc.text('SMITH SOLUTIONS E-COMMERCE · SENIAT FISCAL', 14, 10);
+  doc.text(`${issuerName.toUpperCase()} · SENIAT FISCAL`, 14, 10);
 
   doc.setFontSize(10);
   doc.setTextColor(255, 255, 255);
@@ -198,8 +222,8 @@ export const exportLibroVentasPDF = (
   doc.setTextColor(203, 213, 225);
   doc.text(
     pLang === 'es'
-      ? `Tasa Oficial Referencial BCV: ${exchangeRate.toFixed(2)} Bs/USD • Smith Solutions E-Commerce`
-      : `Official BCV Reference Rate: ${exchangeRate.toFixed(2)} Bs/USD • Smith Solutions E-Commerce`,
+      ? `RIF: ${issuerRif} • Máq. Fiscal: ${fiscalSerial} • Tasa Oficial BCV: ${exchangeRate.toFixed(2)} Bs/USD`
+      : `Tax ID: ${issuerRif} • Fiscal Printer: ${fiscalSerial} • Official BCV Rate: ${exchangeRate.toFixed(2)} Bs/USD`,
     14,
     23
   );
@@ -212,24 +236,13 @@ export const exportLibroVentasPDF = (
   let grandIGTBs = 0;
 
   const tableRows = sales.map((sale, idx) => {
-    const subtotal = sale.subtotalUSD;
-    const isForeignByName = sale.paymentMethod === 'Efectivo USD' || sale.paymentMethod === 'Zelle';
-    const hasExplicitIgtf = typeof sale.igtfAmountUSD === 'number' || typeof sale.igtfRate === 'number';
-    const igtfUSD = hasExplicitIgtf
-      ? (sale.igtfAmountUSD ?? subtotal * (sale.igtfRate || 0))
-      : isForeignByName
-        ? subtotal * 0.03
-        : 0;
-    const baseUSD = subtotal / 1.16;
-    const ivaUSD = subtotal - baseUSD;
-    const totalUSD = subtotal + igtfUSD;
+    const amounts = resolveFiscalSaleAmounts(sale, exchangeRate);
+    const baseBs = amounts.baseUSD * amounts.exchangeRate;
+    const ivaBs = amounts.ivaUSD * amounts.exchangeRate;
+    const igtfBs = amounts.igtfUSD * amounts.exchangeRate;
+    const totalBs = amounts.totalBs;
 
-    const baseBs = baseUSD * exchangeRate;
-    const ivaBs = ivaUSD * exchangeRate;
-    const igtfBs = igtfUSD * exchangeRate;
-    const totalBs = totalUSD * exchangeRate;
-
-    grandTotalUSD += totalUSD;
+    grandTotalUSD += amounts.totalUSD;
     grandTotalBs += totalBs;
     grandBaseBs += baseBs;
     grandIVABs += ivaBs;
@@ -242,7 +255,7 @@ export const exportLibroVentasPDF = (
       sale.customerName.length > 20 ? sale.customerName.substring(0, 18) + '...' : sale.customerName,
       sale.fiscalInvoiceNumber || `FACT-${String(idx + 101).padStart(5, '0')}`,
       sale.fiscalZReportNumber || 'Z-0042',
-      `$${totalUSD.toFixed(2)}`,
+      `$${amounts.totalUSD.toFixed(2)}`,
       totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 }),
       baseBs.toLocaleString('es-VE', { minimumFractionDigits: 2 }),
       '16%',
@@ -320,7 +333,27 @@ export const exportLibroVentasPDF = (
     }
   });
 
-  savePdfResilient(doc, `Libro_de_Ventas_SENIAT_${periodLabel.replace(/\s+/g, '_')}.pdf`);
+  const libroPageCount = (doc as unknown as { internal: { getNumberOfPages: () => number } }).internal.getNumberOfPages();
+  for (let i = 1; i <= libroPageCount; i++) {
+    doc.setPage(i);
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      pLang === 'es'
+        ? `Página ${i} de ${libroPageCount} · ${issuerName} (RIF: ${issuerRif}) · Providencia SENIAT SNAT/2014/0032`
+        : `Page ${i} of ${libroPageCount} · ${issuerName} (Tax ID: ${issuerRif}) · SENIAT Ledger`,
+      139.7,
+      208,
+      { align: 'center' }
+    );
+  }
+
+  const filename = `Libro_de_Ventas_SENIAT_${periodLabel.replace(/\s+/g, '_')}.pdf`;
+  if (options?.printImmediately) {
+    printPdfDocumentResilient(doc, filename);
+  } else {
+    savePdfResilient(doc, filename);
+  }
 };
 
 /**
@@ -471,50 +504,178 @@ export const exportLibroComprasPDF = (
   savePdfResilient(doc, `Libro_de_Compras_SENIAT_${periodLabel.replace(/\s+/g, '_')}.pdf`);
 };
 
+export interface CashClosingPdfOptions {
+  store?: StoreTenant | null;
+  fiscalConfig?: FiscalPrinterConfig | null;
+  movements?: CashMovement[];
+  salesCountForTaxCheck?: number;
+  printImmediately?: boolean;
+  isPreviewX?: boolean;
+}
+
 /**
- * Generates and downloads the Official Comprobante de Cierre de Caja Dual (PDF)
+ * Generates and downloads (or prints) the Official Comprobante de Cierre de Caja Dual (PDF - Formato Fiscal)
  */
 export const exportCashClosingPDF = (
   closing: CashClosingRecord,
-  lang: SupportedLanguage = 'es'
+  lang: SupportedLanguage = 'es',
+  options?: CashClosingPdfOptions
 ) => {
   const pLang = resolvePdfLang(lang);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const store = options?.store;
+  const fiscalCfg = options?.fiscalConfig;
 
-  // Header
+  const issuerName =
+    store?.storeName?.trim() ||
+    fiscalCfg?.headerCompany?.trim() ||
+    'SMITH SOLUTIONS E-COMMERCE';
+  const issuerRif =
+    store?.rif?.trim() ||
+    fiscalCfg?.headerRIF?.trim() ||
+    (pLang === 'es' ? 'No registrado' : 'Not on file');
+  const issuerAddress =
+    store?.physicalAddress?.trim() ||
+    fiscalCfg?.headerAddress?.trim() ||
+    'Caracas, Venezuela';
+  const fiscalSerial = fiscalCfg?.serialNumber?.trim() || 'HKA0084920';
+  const fiscalBrand = fiscalCfg?.brand?.trim() || 'The Factory HKA';
+
+  // Header Fiscal SENIAT
   doc.setFillColor(15, 23, 42);
-  doc.rect(0, 0, 215.9, 36, 'F');
+  doc.rect(0, 0, 215.9, 44, 'F');
+  doc.setFillColor(options?.isPreviewX ? 34 : 245, options?.isPreviewX ? 211 : 158, options?.isPreviewX ? 238 : 11);
+  doc.rect(0, 44, 215.9, 2, 'F');
 
-  doc.setTextColor(245, 158, 11);
-  doc.setFontSize(16);
-  doc.setFont('helvetica', 'bold');
-  doc.text('SMITH SOLUTIONS E-COMMERCE', 14, 12);
+  let textOffsetX = 14;
+  if (store?.logoUrl && store.logoUrl.startsWith('data:image/')) {
+    try {
+      const format = store.logoUrl.includes('image/png') ? 'PNG' : 'JPEG';
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(14, 7, 26, 26, 2.5, 2.5, 'F');
+      doc.addImage(store.logoUrl, format, 15, 8, 24, 24);
+      textOffsetX = 45;
+    } catch {
+      textOffsetX = 14;
+    }
+  }
 
-  doc.setFontSize(11);
   doc.setTextColor(255, 255, 255);
-  doc.text(
-    pLang === 'es'
-      ? 'COMPROBANTE DE CIERRE DE CAJA DUAL & ARQUEO FISCAL'
-      : 'DUAL CASH CLOSING & FISCAL DRAWER COUNT RECEIPT',
-    14,
-    20
-  );
+  doc.setFontSize(14.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text(issuerName.toUpperCase(), textOffsetX, 13);
 
   doc.setFontSize(9);
+  doc.setTextColor(251, 191, 36);
+  doc.text(
+    options?.isPreviewX
+      ? pLang === 'es'
+        ? 'PRE-CIERRE DIARIO / LECTURA X · FORMATO FISCAL DE IMPRESIÓN'
+        : 'DAILY PRE-CLOSING / X-READ · PRINT-READY FISCAL FORMAT'
+      : pLang === 'es'
+        ? 'COMPROBANTE FISCAL DE CIERRE DE CAJA DIARIO (REPORTE Z)'
+        : 'OFFICIAL FISCAL DAILY CASH CLOSING RECEIPT (Z-REPORT)',
+    textOffsetX,
+    19.5
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
   doc.setTextColor(203, 213, 225);
   doc.text(
-    pLang === 'es'
-      ? `Cierre Nro: ${closing.closingNumber} | Fecha: ${closing.date} | Reporte Z: ${closing.zReportNumber}`
-      : `Closing #: ${closing.closingNumber} | Date: ${closing.date} | Z-Report: ${closing.zReportNumber}`,
-    14,
-    28
+    `RIF: ${issuerRif}  ·  ${pLang === 'es' ? 'Máq. Fiscal' : 'Printer'}: ${fiscalBrand} (${fiscalSerial})`,
+    textOffsetX,
+    25.5
+  );
+  const addrLines = doc.splitTextToSize(issuerAddress, 98);
+  doc.text(addrLines.slice(0, 2), textOffsetX, 31);
+
+  // Top-right Metadata
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(`${closing.closingNumber}`, 202, 13, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(251, 191, 36);
+  doc.text(
+    `${pLang === 'es' ? 'Reporte Fiscal' : 'Fiscal Report'}: ${closing.zReportNumber}`,
+    202,
+    19.5,
+    { align: 'right' }
+  );
+  doc.setTextColor(203, 213, 225);
+  doc.text(`${pLang === 'es' ? 'Fecha/Hora' : 'Date/Time'}: ${closing.timestamp}`, 202, 25.5, {
+    align: 'right',
+  });
+  doc.text(
+    `${pLang === 'es' ? 'Tasa BCV' : 'BCV Rate'}: ${closing.exchangeRate.toFixed(2)} Bs/USD`,
+    202,
+    31,
+    { align: 'right' }
   );
   doc.text(
+    `${pLang === 'es' ? 'Cajero' : 'Cashier'}: ${closing.cashierName}`,
+    202,
+    36.5,
+    { align: 'right' }
+  );
+
+  // Fiscal Tax Summary Card (Base Imponible, IVA 16%, IGTF 3%, Total Facturado)
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(14, 50, 187.9, 24, 2, 2, 'FD');
+
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(100, 116, 139);
+  doc.text(
     pLang === 'es'
-      ? `Cajero(a): ${closing.cashierName} | Tasa Oficial BCV: ${closing.exchangeRate.toFixed(2)} Bs/USD`
-      : `Cashier: ${closing.cashierName} | Official BCV Rate: ${closing.exchangeRate.toFixed(2)} Bs/USD`,
-    14,
-    33
+      ? 'RESUMEN TRIBUTARIO FISCAL DE LA JORNADA (SENIAT)'
+      : 'FISCAL TAX SUMMARY FOR SHIFT (SENIAT)',
+    18,
+    55.5
+  );
+
+  const baseBs = closing.totalBaseUSD * closing.exchangeRate;
+  const ivaBs = closing.totalIVAUSD * closing.exchangeRate;
+  const netSalesExclIgtf = closing.totalBaseUSD + closing.totalIVAUSD;
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${pLang === 'es' ? 'Base Imponible 16%' : 'Tax Base 16%'}:`, 18, 62);
+  doc.text(`$${closing.totalBaseUSD.toFixed(2)}`, 18, 67.5);
+
+  doc.text(`${pLang === 'es' ? 'IVA Débito 16%' : 'Output VAT 16%'}:`, 60, 62);
+  doc.text(`$${closing.totalIVAUSD.toFixed(2)}`, 60, 67.5);
+
+  doc.setTextColor(180, 83, 9);
+  doc.text(`${pLang === 'es' ? 'IGTF 3% Divisas' : '3% FX IGTF'}:`, 100, 62);
+  doc.text(`$${closing.totalIGTFUSD.toFixed(2)}`, 100, 67.5);
+
+  doc.setTextColor(4, 120, 87);
+  doc.text(`${pLang === 'es' ? 'Total Cierre USD' : 'Total Closing USD'}:`, 138, 62);
+  doc.text(`$${closing.totalSalesUSD.toFixed(2)}`, 138, 67.5);
+
+  doc.setTextColor(15, 23, 42);
+  doc.text(`${pLang === 'es' ? 'Total Cierre Bs.' : 'Total Closing Bs.'}:`, 198, 62, {
+    align: 'right',
+  });
+  doc.text(
+    `${closing.totalSalesBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.`,
+    198,
+    67.5,
+    { align: 'right' }
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7);
+  doc.setTextColor(100, 116, 139);
+  doc.text(
+    `${pLang === 'es' ? 'Base Bs.' : 'Base Bs.'}: ${baseBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.  ·  IVA Bs.: ${ivaBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.  ·  ${pLang === 'es' ? 'Subtotal s/IGTF' : 'Excl. IGTF'}: $${netSalesExclIgtf.toFixed(2)}  ·  ${pLang === 'es' ? 'Ops' : 'Tx'}: ${closing.totalTransactions}`,
+    18,
+    72
   );
 
   // Table of Breakdown by Payment Method
@@ -523,49 +684,75 @@ export const exportCashClosingPDF = (
     data.count,
     `$${data.totalUSD.toFixed(2)}`,
     data.totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 }) + ' Bs.',
-    data.igtfUSD > 0 ? `$${data.igtfUSD.toFixed(2)}` : 'N/A'
+    data.igtfUSD > 0 ? `$${data.igtfUSD.toFixed(2)}` : '-',
+    method.includes('Efectivo')
+      ? pLang === 'es'
+        ? 'Gaveta Física'
+        : 'Cash Drawer'
+      : pLang === 'es'
+        ? 'Banco / Digital'
+        : 'Bank / Digital',
   ]);
 
   autoTable(doc, {
-    startY: 42,
+    startY: 79,
     head: [[
       pLang === 'es' ? 'Método de Pago' : 'Payment Method',
-      pLang === 'es' ? 'Transacciones' : 'Transactions',
-      pLang === 'es' ? 'Total Recaudado (USD)' : 'Total Collected (USD)',
-      pLang === 'es' ? 'Total Recaudado (Bs.)' : 'Total Collected (Bs.)',
-      pLang === 'es' ? 'IGTF 3% Percibido' : '3% IGTF Collected'
+      pLang === 'es' ? 'Ops' : 'Tx',
+      pLang === 'es' ? 'Recaudado ($ USD)' : 'Collected ($ USD)',
+      pLang === 'es' ? 'Contravalor (Bs.)' : 'Equivalent (Bs.)',
+      pLang === 'es' ? 'IGTF 3%' : '3% IGTF',
+      pLang === 'es' ? 'Destino' : 'Destination',
     ]],
     body: paymentRows,
-    theme: 'striped',
+    theme: 'grid',
     headStyles: {
       fillColor: [30, 41, 59],
       textColor: [245, 158, 11],
-      fontSize: 9,
-      fontStyle: 'bold'
+      fontSize: 8.2,
+      fontStyle: 'bold',
+    },
+    styles: {
+      fontSize: 8,
+      cellPadding: 2.2,
+      textColor: [30, 41, 59],
+    },
+    columnStyles: {
+      0: { cellWidth: 42, fontStyle: 'bold' },
+      1: { cellWidth: 14, halign: 'center' },
+      2: { cellWidth: 32, halign: 'right', fontStyle: 'bold' },
+      3: { cellWidth: 44, halign: 'right' },
+      4: { cellWidth: 24, halign: 'right' },
+      5: { cellWidth: 31.9, halign: 'center' },
     },
     foot: [[
       pLang === 'es' ? 'TOTAL FACTURACIÓN' : 'TOTAL BILLING',
       closing.totalTransactions,
       `$${closing.totalSalesUSD.toFixed(2)}`,
       closing.totalSalesBs.toLocaleString('es-VE', { minimumFractionDigits: 2 }) + ' Bs.',
-      `$${closing.totalIGTFUSD.toFixed(2)}`
+      `$${closing.totalIGTFUSD.toFixed(2)}`,
+      translateClosingStatusLabel(closing.status, pLang).toUpperCase(),
     ]],
     footStyles: {
       fillColor: [245, 158, 11],
       textColor: [15, 23, 42],
-      fontSize: 9,
-      fontStyle: 'bold'
-    }
+      fontSize: 8.2,
+      fontStyle: 'bold',
+    },
   });
 
-  // Arqueo de Caja / Cuadre Section
-  const finalY = (doc as any).lastAutoTable.finalY + 10;
-  
+  // Arqueo de Caja / Cuadre Section (with page overflow protection)
+  let finalY = getLastAutoTableFinalY(doc, 130) + 8;
+  if (finalY + 52 > 260) {
+    doc.addPage('letter', 'portrait');
+    finalY = 20;
+  }
+
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(14, finalY, 187.9, 45, 3, 3, 'FD');
+  doc.roundedRect(14, finalY, 187.9, 44, 2.5, 2.5, 'FD');
 
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(15, 23, 42);
   doc.text(
@@ -573,54 +760,54 @@ export const exportCashClosingPDF = (
       ? 'RESUMEN DE ARQUEO FÍSICO DE GAVETA (EFECTIVO)'
       : 'PHYSICAL CASH DRAWER COUNT SUMMARY',
     18,
-    finalY + 8
+    finalY + 7.5
   );
 
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
   doc.text(
     pLang === 'es'
       ? `Efectivo USD Esperado en Gaveta: $${closing.expectedCashUSD.toFixed(2)}`
       : `Expected USD Cash in Drawer:    $${closing.expectedCashUSD.toFixed(2)}`,
     18,
-    finalY + 16
+    finalY + 15
   );
   doc.text(
     pLang === 'es'
       ? `Efectivo USD Físico Declarado:   $${closing.declaredCashUSD.toFixed(2)}`
       : `Declared Physical USD Cash:     $${closing.declaredCashUSD.toFixed(2)}`,
     18,
-    finalY + 22
+    finalY + 21
   );
 
   const diffUSD = closing.differenceUSD;
   doc.setFont('helvetica', 'bold');
   if (Math.abs(diffUSD) < 0.01) {
-    doc.setTextColor(16, 185, 129); // emerald
+    doc.setTextColor(16, 185, 129);
     doc.text(
       pLang === 'es'
         ? `Diferencia USD: $0.00 (${translateClosingStatusLabel('Cuadrada', pLang).toUpperCase()})`
-        : `USD Difference: $0.00 (EXACT MATCH)`,
+        : 'USD Difference: $0.00 (EXACT MATCH)',
       18,
-      finalY + 28
+      finalY + 27
     );
   } else if (diffUSD > 0) {
-    doc.setTextColor(59, 130, 246); // blue (sobrante)
+    doc.setTextColor(59, 130, 246);
     doc.text(
       pLang === 'es'
         ? `Diferencia USD: +$${diffUSD.toFixed(2)} (SOBRANTE)`
         : `USD Difference: +$${diffUSD.toFixed(2)} (OVERAGE)`,
       18,
-      finalY + 28
+      finalY + 27
     );
   } else {
-    doc.setTextColor(225, 29, 72); // rose (faltante)
+    doc.setTextColor(225, 29, 72);
     doc.text(
       pLang === 'es'
         ? `Diferencia USD: -$${Math.abs(diffUSD).toFixed(2)} (FALTANTE)`
         : `USD Difference: -$${Math.abs(diffUSD).toFixed(2)} (SHORTAGE)`,
       18,
-      finalY + 28
+      finalY + 27
     );
   }
 
@@ -631,14 +818,14 @@ export const exportCashClosingPDF = (
       ? `Efectivo Bs. Esperado en Gaveta: ${closing.expectedCashBs.toFixed(2)} Bs.`
       : `Expected Bs. Cash in Drawer:     ${closing.expectedCashBs.toFixed(2)} Bs.`,
     110,
-    finalY + 16
+    finalY + 15
   );
   doc.text(
     pLang === 'es'
       ? `Efectivo Bs. Físico Declarado:   ${closing.declaredCashBs.toFixed(2)} Bs.`
       : `Declared Physical Bs. Cash:      ${closing.declaredCashBs.toFixed(2)} Bs.`,
     110,
-    finalY + 22
+    finalY + 21
   );
 
   const diffBs = closing.differenceBs;
@@ -648,7 +835,7 @@ export const exportCashClosingPDF = (
     doc.text(
       pLang === 'es' ? 'Diferencia Bs.: 0.00 Bs. (CUADRADA)' : 'Bs. Difference: 0.00 Bs. (BALANCED)',
       110,
-      finalY + 28
+      finalY + 27
     );
   } else if (diffBs > 0) {
     doc.setTextColor(59, 130, 246);
@@ -657,7 +844,7 @@ export const exportCashClosingPDF = (
         ? `Diferencia Bs.: +${diffBs.toFixed(2)} Bs. (SOBRANTE)`
         : `Bs. Difference: +${diffBs.toFixed(2)} Bs. (OVERAGE)`,
       110,
-      finalY + 28
+      finalY + 27
     );
   } else {
     doc.setTextColor(225, 29, 72);
@@ -666,35 +853,107 @@ export const exportCashClosingPDF = (
         ? `Diferencia Bs.: -${Math.abs(diffBs).toFixed(2)} Bs. (FALTANTE)`
         : `Bs. Difference: -${Math.abs(diffBs).toFixed(2)} Bs. (SHORTAGE)`,
       110,
-      finalY + 28
+      finalY + 27
     );
   }
 
-  doc.setFontSize(8);
+  doc.setFontSize(7.8);
   doc.setFont('helvetica', 'italic');
   doc.setTextColor(100, 116, 139);
-  doc.text(
+  const notesText = doc.splitTextToSize(
     `${pLang === 'es' ? 'Notas del Arqueo:' : 'Count Notes:'} ${closing.notes || (pLang === 'es' ? 'Cierre verificado por administración.' : 'Closing verified by management.')}`,
-    18,
-    finalY + 38
+    178
   );
+  doc.text(notesText.slice(0, 2), 18, finalY + 35);
 
-  // Signatures
-  doc.line(25, finalY + 70, 85, finalY + 70);
+  let nextSectionY = finalY + 50;
+
+  // Optional Petty Cash Summary if movements exist for the day
+  const dayMovements = options?.movements || [];
+  if (dayMovements.length > 0) {
+    const incomeUSD = dayMovements
+      .filter((m) => m.type === 'ingreso')
+      .reduce((acc, m) => acc + m.amountUSD, 0);
+    const expenseUSD = dayMovements
+      .filter((m) => m.type === 'gasto')
+      .reduce((acc, m) => acc + m.amountUSD, 0);
+    const netPettyUSD = incomeUSD - expenseUSD;
+
+    if (nextSectionY + 22 > 260) {
+      doc.addPage('letter', 'portrait');
+      nextSectionY = 20;
+    }
+
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(14, nextSectionY, 187.9, 16, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(
+      pLang === 'es'
+        ? `CAJA CHICA Y EGRESOS (${dayMovements.length} movimientos)`
+        : `PETTY CASH & EXPENSES (${dayMovements.length} entries)`,
+      18,
+      nextSectionY + 6
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.text(
+      `${pLang === 'es' ? 'Ingresos' : 'Income'}: +$${incomeUSD.toFixed(2)}  ·  ${pLang === 'es' ? 'Egresos' : 'Expenses'}: -$${expenseUSD.toFixed(2)}  ·  ${pLang === 'es' ? 'Balance Neto' : 'Net Balance'}: $${netPettyUSD.toFixed(2)} USD (${(netPettyUSD * closing.exchangeRate).toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.)`,
+      18,
+      nextSectionY + 12
+    );
+    nextSectionY += 22;
+  }
+
+  // Signatures with overflow protection
+  if (nextSectionY + 26 > 262) {
+    doc.addPage('letter', 'portrait');
+    nextSectionY = 24;
+  }
+
+  doc.setDrawColor(148, 163, 184);
+  doc.line(22, nextSectionY + 16, 86, nextSectionY + 16);
+  doc.line(128, nextSectionY + 16, 194, nextSectionY + 16);
   doc.setFontSize(8);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(15, 23, 42);
-  doc.text(pLang === 'es' ? 'Firma Cajero(a) Responsable' : 'Responsible Cashier Signature', 32, finalY + 75);
+  doc.text(
+    pLang === 'es' ? 'Firma Cajero(a) Responsable' : 'Responsible Cashier Signature',
+    54,
+    nextSectionY + 21,
+    { align: 'center' }
+  );
+  doc.text(
+    pLang === 'es' ? 'Firma y Sello Administrador / Auditor' : 'Administrator / Auditor Stamp & Sign',
+    161,
+    nextSectionY + 21,
+    { align: 'center' }
+  );
 
-  doc.line(130, finalY + 70, 190, finalY + 70);
-  doc.text(pLang === 'es' ? 'Firma Administrador / Auditor' : 'Administrator / Auditor Signature', 137, finalY + 75);
+  // Page Footer across all pages
+  const totalPages = (doc as unknown as { internal: { getNumberOfPages: () => number } }).internal.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      pLang === 'es'
+        ? `Página ${i} de ${totalPages} · Formato Fiscal SENIAT · ${issuerName} (RIF: ${issuerRif}) · Smith Solutions E-Commerce`
+        : `Page ${i} of ${totalPages} · SENIAT Fiscal Format · ${issuerName} (Tax ID: ${issuerRif}) · Smith Solutions E-Commerce`,
+      107.95,
+      270,
+      { align: 'center' }
+    );
+  }
 
-  // Footer
-  doc.setFontSize(7.5);
-  doc.setTextColor(148, 163, 184);
-  doc.text('Smith Solutions E-Commerce • +58 422 027 3766', 14, 265);
-
-  savePdfResilient(doc, `Cierre_Caja_${closing.closingNumber}_SmithSolutions.pdf`);
+  const slugPart = store?.slug ? `_${store.slug}` : '';
+  const filename = `Cierre_Fiscal_${closing.closingNumber}${slugPart}.pdf`;
+  if (options?.printImmediately) {
+    printPdfDocumentResilient(doc, filename);
+  } else {
+    savePdfResilient(doc, filename);
+  }
 };
 
 /**
@@ -904,7 +1163,7 @@ export const exportInventoryAuditPDF = (
     }
   });
 
-  const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12;
+  const finalY = getLastAutoTableFinalY(doc, 90) + 12;
 
   // Signatures
   if (finalY < 185) {

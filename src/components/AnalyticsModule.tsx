@@ -35,6 +35,7 @@ import {
   PieChart as PieChartIcon
 } from 'lucide-react';
 import { exportSingleReceiptPDF, printReceiptTicket, exportSalesReportPDF } from '../utils/pdfExport';
+import { resolveEffectiveFiscalConfig } from '../utils/fiscalPrinter';
 import { dispatchStoreEmail, getLocalStoreEmailConfig } from '../services/emailDeliveryService';
 import { translateCategoryLabel } from '../utils/categoryI18n';
 import { translatePaymentMethodLabel } from '../utils/platformLabelsI18n';
@@ -262,9 +263,9 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
     }
 
     filteredSales.forEach((sale) => {
-      const timePart = sale.date.split(' ')[1];
-      if (timePart) {
-        let hourNum = parseInt(timePart.split(':')[0], 10);
+      const timeMatch = (sale.date || '').match(/(?:[\sT,])(\d{1,2}):(\d{2})/);
+      if (timeMatch) {
+        let hourNum = parseInt(timeMatch[1], 10);
         if (hourNum === 0) hourNum = 24; // map midnight
         if (hoursCount[hourNum]) {
           hoursCount[hourNum].orders += 1;
@@ -653,6 +654,27 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
     } finally {
       setIsSendingReport(false);
     }
+  };
+
+  const periodLabelsMap: Record<PeriodFilter, string> = {
+    today: tr('Hoy', 'Today', '今天'),
+    yesterday: tr('Ayer', 'Yesterday', '昨天'),
+    '7days': tr('Últimos 7 días', 'Last 7 days', '最近 7 天'),
+    month: tr('Mes actual', 'Current month', '本月'),
+  };
+
+  const handleExportSalesFiscalPdf = (
+    targetSales: Sale[],
+    periodLabel: string,
+    printImmediately: boolean
+  ) => {
+    if (targetSales.length === 0) return;
+    exportSalesReportPDF(targetSales, exchangeRate, lang, {
+      store: activeStore,
+      fiscalConfig: resolveEffectiveFiscalConfig(activeStore),
+      periodLabel,
+      printImmediately,
+    });
   };
 
   const renderVisualReportsSection = () => (
@@ -1408,7 +1430,31 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
                 </p>
               </div>
 
-              <div className="flex items-center gap-4 self-start sm:self-auto">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleExportSalesFiscalPdf(filteredSales, periodLabelsMap[period], false)
+                  }
+                  disabled={filteredSales.length === 0}
+                  className="px-3.5 py-2 min-h-[42px] rounded-xl aurora-btn-primary text-xs font-semibold flex items-center gap-2 transition-all disabled:opacity-40 whitespace-nowrap"
+                  title={tr('Exportar ventas del período a PDF con formato fiscal SENIAT', 'Export period sales to SENIAT fiscal PDF', '将当期销售导出为 SENIAT 税控 PDF')}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{tr('PDF Fiscal', 'Fiscal PDF', '税控 PDF')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleExportSalesFiscalPdf(filteredSales, periodLabelsMap[period], true)
+                  }
+                  disabled={filteredSales.length === 0}
+                  className="px-3.5 py-2 min-h-[42px] rounded-xl aurora-btn-secondary text-xs font-semibold flex items-center gap-2 transition-all disabled:opacity-40 whitespace-nowrap"
+                  title={tr('Imprimir reporte fiscal de ventas del período', 'Print period fiscal sales report', '打印当期税控销售报表')}
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#22D3EE]" />
+                  <span>{tr('Imprimir Fiscal', 'Print Fiscal', '打印税控报表')}</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleSendSalesReportEmail}
@@ -1423,10 +1469,10 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
                   <span>
                     {isSendingReport
                       ? tr('Enviando...', 'Sending...', '发送中...')
-                      : tr('Enviar Reporte por Correo', 'Send Report by Email', '邮件发送报表')}
+                      : tr('Enviar por Correo', 'Send by Email', '邮件发送')}
                   </span>
                 </button>
-                <div className="text-right">
+                <div className="text-right pl-1">
                   <span className="text-[11px] text-[#94A3B8] block">
                     {tr('Margen Neto Real', 'True Net Margin', '实际净利率')}
                   </span>
@@ -1922,13 +1968,41 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
               </button>
 
               <button
-                onClick={() => exportSalesReportPDF(sales, exchangeRate, lang)}
-                disabled={sales.length === 0}
+                type="button"
+                onClick={() =>
+                  handleExportSalesFiscalPdf(
+                    historyFilteredSales,
+                    historySearch.trim() || historyMethodFilter !== 'Todos'
+                      ? tr('Historial Filtrado', 'Filtered History', '已筛选历史记录')
+                      : tr('Histórico General', 'All-Time History', '全部历史记录'),
+                    false
+                  )
+                }
+                disabled={historyFilteredSales.length === 0}
                 className="px-4 py-2.5 aurora-btn-primary rounded-xl text-xs sm:text-sm flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap min-h-[44px]"
-                title={tr('Descargar documento PDF con todas las ventas registradas', 'Download PDF report with all recorded sales', '下载包含所有已记录销售的 PDF 报告')}
+                title={tr('Descargar documento PDF con formato fiscal de las ventas visibles', 'Download fiscal PDF sales report', '下载含税控格式的销售报告 PDF')}
               >
                 <Download className="w-4 h-4 stroke-[2.5]" />
-                <span>{tr('Descargar Reporte PDF', 'Download PDF Report', '下载 PDF 报告')}</span>
+                <span>{tr('Descargar PDF Fiscal', 'Download Fiscal PDF', '下载税控 PDF')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  handleExportSalesFiscalPdf(
+                    historyFilteredSales,
+                    historySearch.trim() || historyMethodFilter !== 'Todos'
+                      ? tr('Historial Filtrado', 'Filtered History', '已筛选历史记录')
+                      : tr('Histórico General', 'All-Time History', '全部历史记录'),
+                    true
+                  )
+                }
+                disabled={historyFilteredSales.length === 0}
+                className="px-3.5 py-2.5 aurora-btn-secondary rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap min-h-[44px]"
+                title={tr('Imprimir reporte fiscal de ventas directamente', 'Print fiscal sales report directly', '直接打印税控销售报表')}
+              >
+                <Printer className="w-4 h-4 text-[#22D3EE]" />
+                <span>{tr('Imprimir PDF Fiscal', 'Print Fiscal PDF', '打印税控 PDF')}</span>
               </button>
             </div>
           </div>
