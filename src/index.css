@@ -1,0 +1,476 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    --aurora-canvas: #0B0F1E;
+    --aurora-surface: rgba(20, 26, 51, 0.68);
+    --aurora-surface-deep: rgba(11, 15, 30, 0.86);
+    --aurora-cyan: #22D3EE;
+    --aurora-violet: #8B5CF6;
+    --aurora-coral: #FB7185;
+    --aurora-text: #F1F5F9;
+    --aurora-muted: #94A3B8;
+    --aurora-success: #34D399;
+    --aurora-warning: #FBBF24;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100%;
+    background-color: #0B0F1E;
+    color: #F1F5F9;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    line-height: 1.6;
+    letter-spacing: 0.005em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+    overscroll-behavior-y: contain;
+    text-size-adjust: 100%;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  .font-display {
+    font-family: 'Sora', 'Plus Jakarta Sans', sans-serif;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"] {
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    touch-action: manipulation;
+  }
+}
+
+/* Prevent automatic iPhone/iOS Safari viewport zoom when tapping small inputs */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Safe-area insets for iPhone Notch / Dynamic Island / Home Indicator & Android gesture bars */
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-area-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@layer components {
+  /* Aurora Digital Subtle Surface Canvas (soft ambient depth without heavy gridlines) */
+  .bg-aurora-canvas {
+    background-image:
+      radial-gradient(ellipse 80% 50% at 15% 0%, rgba(34, 211, 238, 0.08), transparent 65%),
+      radial-gradient(ellipse 70% 50% at 85% 10%, rgba(139, 92, 246, 0.09), transparent 65%);
+  }
+
+  /* Aurora Digital Glassmorphism Cards (#141A33 translucent + blur 14px + 1px cyan->violet gradient border + hover accent glow) */
+  .aurora-card {
+    position: relative;
+    background: linear-gradient(
+      155deg,
+      rgba(20, 26, 51, 0.72) 0%,
+      rgba(13, 18, 38, 0.66) 100%
+    );
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid rgba(34, 211, 238, 0.16);
+    box-shadow:
+      0 18px 42px -22px rgba(4, 7, 18, 0.82),
+      inset 0 1px 0 0 rgba(241, 245, 249, 0.08);
+    transition:
+      border-color 250ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 250ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 250ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .aurora-card::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      135deg,
+      rgba(34, 211, 238, 0.32),
+      rgba(139, 92, 246, 0.24) 55%,
+      rgba(34, 211, 238, 0.14)
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    opacity: 0.75;
+    transition: opacity 250ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .aurora-card:hover::before {
+    opacity: 1;
+  }
+
+  .aurora-card:hover {
+    box-shadow:
+      0 20px 48px -20px rgba(4, 7, 18, 0.9),
+      0 0 28px -12px rgba(34, 211, 238, 0.22),
+      0 0 24px -14px rgba(139, 92, 246, 0.22);
+  }
+
+  .aurora-glass-deep {
+    position: relative;
+    background: linear-gradient(
+      165deg,
+      rgba(20, 26, 51, 0.88) 0%,
+      rgba(11, 15, 30, 0.86) 100%
+    );
+    backdrop-filter: blur(16px) saturate(145%);
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
+    border: 1px solid rgba(34, 211, 238, 0.2);
+    box-shadow:
+      0 22px 54px -22px rgba(4, 7, 18, 0.9),
+      inset 0 1px 0 0 rgba(241, 245, 249, 0.08);
+    transition:
+      border-color 250ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 250ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .aurora-glass-deep::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      135deg,
+      rgba(34, 211, 238, 0.36),
+      rgba(139, 92, 246, 0.30)
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    opacity: 0.78;
+  }
+
+  /* Soft Aurora rim highlight on hover */
+  .cyber-bracket-panel {
+    position: relative;
+  }
+
+  .cyber-bracket-panel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(
+      120% 60% at 50% 0%,
+      rgba(34, 211, 238, 0.09),
+      transparent 65%
+    );
+    opacity: 0.6;
+    transition: opacity 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .cyber-bracket-panel:hover::after {
+    opacity: 1;
+  }
+
+  /* Primary & Secondary Aurora Button Utilities */
+  .aurora-btn-primary {
+    background: linear-gradient(135deg, #22D3EE 0%, #8B5CF6 100%);
+    color: #070B16;
+    font-weight: 600;
+    box-shadow:
+      0 8px 24px -8px rgba(34, 211, 238, 0.42),
+      0 4px 16px -8px rgba(139, 92, 246, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    transition:
+      transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      filter 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .aurora-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    filter: brightness(1.06);
+    box-shadow:
+      0 12px 30px -8px rgba(34, 211, 238, 0.55),
+      0 6px 22px -8px rgba(139, 92, 246, 0.48),
+      inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  }
+
+  .aurora-btn-primary:active:not(:disabled) {
+    transform: translateY(0) scale(0.99);
+  }
+
+  .aurora-btn-secondary {
+    background: rgba(20, 26, 51, 0.62);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(34, 211, 238, 0.35);
+    color: #F1F5F9;
+    transition:
+      transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .aurora-btn-secondary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: rgba(34, 211, 238, 0.68);
+    background: rgba(20, 26, 51, 0.82);
+    box-shadow: 0 8px 24px -10px rgba(34, 211, 238, 0.35);
+  }
+
+  /* Aurora Form Fields: Dark Glass + Subtle Border + Cyan Focus Glow */
+  .aurora-input {
+    background-color: rgba(11, 15, 30, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    color: #F1F5F9;
+    transition:
+      border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .aurora-input:focus {
+    outline: none;
+    border-color: #22D3EE;
+    background-color: rgba(20, 26, 51, 0.86);
+    box-shadow:
+      0 0 0 3px rgba(34, 211, 238, 0.16),
+      0 0 20px -6px rgba(34, 211, 238, 0.42);
+  }
+
+  /* Aurora Sidebar / Menu Active Light Bar */
+  .aurora-nav-active {
+    background: linear-gradient(
+      90deg,
+      rgba(34, 211, 238, 0.16) 0%,
+      rgba(139, 92, 246, 0.10) 100%
+    );
+    border-color: rgba(34, 211, 238, 0.42);
+    color: #F1F5F9;
+    box-shadow:
+      inset 3px 0 0 #22D3EE,
+      0 0 22px -10px rgba(34, 211, 238, 0.45);
+  }
+}
+
+/* Subtle Aurora Energy Aura & Entrance */
+@keyframes aurora-pulse {
+  0%, 100% {
+    opacity: 0.4;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.02);
+  }
+}
+
+.aurora-energy-aura {
+  animation: aurora-pulse 6s ease-in-out infinite;
+}
+
+@keyframes aurora-logo-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes aurora-logo-spin-reverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes aurora-logo-sheen {
+  0%, 58% {
+    transform: translateX(-170%) skewX(-22deg);
+    opacity: 0;
+  }
+  66% {
+    opacity: 0.72;
+  }
+  82% {
+    transform: translateX(230%) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(230%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes aurora-logo-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes aurora-pulse-wave {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.aurora-logo-spin {
+  animation: aurora-logo-spin 11s linear infinite;
+  will-change: transform;
+}
+
+.aurora-logo-spin-reverse {
+  animation: aurora-logo-spin-reverse 16s linear infinite;
+  will-change: transform;
+}
+
+.aurora-logo-sheen {
+  animation: aurora-logo-sheen 5.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.aurora-logo-float {
+  animation: aurora-logo-float 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.aurora-pulse-wave {
+  animation: aurora-pulse-wave 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes aurora-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.aurora-enter {
+  animation: aurora-fade-up 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.neon-glow-cyan {
+  box-shadow:
+    0 0 24px -8px rgba(34, 211, 238, 0.42),
+    inset 0 1px 0 rgba(241, 245, 249, 0.18);
+}
+
+.neon-glow-violet {
+  box-shadow:
+    0 0 24px -8px rgba(139, 92, 246, 0.42),
+    inset 0 1px 0 rgba(241, 245, 249, 0.16);
+}
+
+.neon-glow-amber {
+  box-shadow:
+    0 8px 26px -8px rgba(34, 211, 238, 0.42),
+    0 4px 18px -8px rgba(139, 92, 246, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.neon-glow-emerald {
+  box-shadow:
+    0 6px 24px -6px rgba(52, 211, 153, 0.4),
+    inset 0 1px 0 rgba(167, 243, 208, 0.25);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Aurora Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0B0F1E;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.32);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(34, 211, 238, 0.58);
+}
+
+.touch-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

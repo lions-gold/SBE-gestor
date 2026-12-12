@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="es" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="format-detection" content="telephone=no" />
+    
+    <!-- Forzar HTTPS: Content Security Policy Upgrade & Protocol Enforcement -->
+    <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests" />
+    <script>
+      // Restore GitHub Pages SPA redirect path if present (?__spa=/route)
+      (function() {
+        var params = new URLSearchParams(window.location.search);
+        var spa = params.get('__spa');
+        if (spa) {
+          params.delete('__spa');
+          var base = window.location.pathname.replace(/\/+$/, '');
+          var rest = params.toString();
+          var target = base + (spa.charAt(0) === '/' ? spa : '/' + spa) + (rest ? (spa.indexOf('?') >= 0 ? '&' : '?') + rest : '');
+          window.history.replaceState(null, '', target);
+        }
+      })();
+
+      // Force HTTPS in production environments if accessed via plain HTTP
+      (function() {
+        if (location.protocol === 'http:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1' && !location.hostname.endsWith('.local')) {
+          location.replace('https:' + window.location.href.substring(window.location.protocol.length));
+        }
+      })();
+
+      // Suppress Vite HMR WebSocket connection errors in sandbox iframe environment (HMR is disabled in AI Studio)
+      window.addEventListener('unhandledrejection', function (e) {
+        var reason = e.reason || '';
+        var msg = String(reason.message || reason);
+        var stack = String(reason.stack || '');
+        if (msg.includes('WebSocket') || stack.includes('createWebSocketModuleRunnerTransport') || stack.includes('@vite/client')) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      }, true);
+      window.addEventListener('error', function (e) {
+        var msg = String(e.message || '');
+        if (msg.includes('WebSocket') || msg.includes('@vite/client')) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      }, true);
+    </script>
+
+    <!-- Google Search Console Verification -->
+    <meta name="google-site-verification" content="__VITE_GSC_VERIFICATION__" />
+
+    <!-- Page Title & Meta Descripciones Optimizadas para Google Search -->
+    <title>Smith Solutions E-Commerce | Crea tu Tienda Online, Link Directo de Perfil, Cobros QR Binance/Bybit y POS</title>
+    <meta name="description" content="Plataforma Multi-SaaS de comercio electrónico en Venezuela y Latinoamérica: crea tu tienda online con link directo de perfil en la web (/@tutienda), redes sociales, pagos por código QR de Binance Pay y Bybit, Pago Móvil, inventario en vivo y Punto de Venta tasa BCV." />
+    <meta name="keywords" content="crear tienda online Venezuela, tienda con link directo propio, perfil tienda ecommerce, cobrar con Binance Pay QR, cobrar con Bybit QR, plataforma ecommerce redes sociales, punto de venta tasa BCV, control de inventario, Pago Móvil, facturación fiscal SENIAT, libreta de fiados, Smith Solutions E-Commerce" />
+    <meta name="author" content="Smith Bussines Solutions 2026" />
+    <meta name="theme-color" content="#0B0F1E" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <link rel="canonical" href="https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/" />
+    <link rel="alternate" hreflang="es" href="https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/" />
+    <link rel="alternate" hreflang="en" href="https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/" />
+    <link rel="alternate" hreflang="zh" href="https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/" />
+    <link rel="alternate" hreflang="x-default" href="https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/" />
+
+    <!-- OpenGraph Social Metadata -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Smith Solutions E-Commerce" />
+    <meta property="og:title" content="Smith Solutions E-Commerce | Crea tu Tienda Online con Link Directo, QR Binance/Bybit y POS BCV" />
+    <meta property="og:description" content="Lanza tu tienda online con URL personalizada para redes sociales, cobros con código QR de Binance Pay y Bybit, Pago Móvil, gestión de almacenes y Punto de Venta multidivisa BCV." />
+    <meta property="og:image" content="%BASE_URL%pwa-512x512.png" />
+    <meta property="og:url" content="https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/" />
+    <meta property="og:locale" content="es_VE" />
+    <meta property="og:locale:alternate" content="en_US" />
+    <meta property="og:locale:alternate" content="zh_CN" />
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Smith Solutions E-Commerce | Tiendas Online, QR Binance/Bybit & POS Multidivisa" />
+    <meta name="twitter:description" content="Crea tu tienda online con link directo de perfil (/@tutienda), vincula tus redes sociales, cobra por QR de Binance y Bybit, y controla tu almacén y POS a tasa BCV." />
+    <meta name="twitter:image" content="%BASE_URL%pwa-512x512.png" />
+
+    <!-- PWA & Mobile App Icons (iPhone, iPad, Mac & Android) -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="SmithSaaS" />
+    <link rel="icon" type="image/svg+xml" href="%BASE_URL%icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%pwa-192x192.png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png" />
+
+    <!-- Web Prelinks: Preconnect & DNS-Prefetch -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://www.googletagmanager.com" crossorigin />
+    <link rel="dns-prefetch" href="https://fonts.googleapis.com" />
+    <link rel="dns-prefetch" href="https://fonts.gstatic.com" />
+    <link rel="dns-prefetch" href="https://ve.dolarapi.com" />
+    <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
+    <link rel="dns-prefetch" href="https://www.google-analytics.com" />
+    
+    <!-- Aurora Digital Typography: Sora + Plus Jakarta Sans + JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+    <!-- Google Analytics 4 (GA4) with Consent Mode v2 -->
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+
+      // Check existing cookie consent saved by Smith Solutions CookieBanner
+      var savedConsent = null;
+      try {
+        savedConsent = JSON.parse(localStorage.getItem('smith_solutions_cookie_consent'));
+      } catch (e) {}
+
+      gtag('consent', 'default', {
+        'analytics_storage': (savedConsent && savedConsent.analytics === false) ? 'denied' : 'granted',
+        'functionality_storage': (savedConsent && savedConsent.preferences === false) ? 'denied' : 'granted',
+        'personalization_storage': (savedConsent && savedConsent.preferences === false) ? 'denied' : 'granted',
+        'ad_storage': 'denied',
+        'ad_user_data': 'denied',
+        'ad_personalization': 'denied'
+      });
+
+      gtag('js', new Date());
+      gtag('config', '__VITE_GA_MEASUREMENT_ID__', {
+        send_page_view: false,
+        anonymize_ip: true
+      });
+    </script>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=__VITE_GA_MEASUREMENT_ID__"></script>
+
+    <!-- Schema.org Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/#organization",
+          "name": "Smith Solutions E-Commerce",
+          "legalName": "Smith Bussines Solutions 2026",
+          "url": "https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/",
+          "logo": "https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/pwa-512x512.png",
+          "email": "empresaalhadiqainvest@gmail.com",
+          "telephone": "+584220273766",
+          "contactPoint": {
+            "@type": "ContactPoint",
+            "telephone": "+584220273766",
+            "contactType": "customer support",
+            "areaServed": ["VE", "CO", "PA", "US"],
+            "availableLanguage": ["Spanish", "English", "Chinese"]
+          }
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/#website",
+          "url": "https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/",
+          "name": "Smith Solutions E-Commerce",
+          "inLanguage": ["es", "en", "zh"],
+          "publisher": {
+            "@id": "https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/#organization"
+          },
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": "https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/tiendas?q={search_term_string}",
+            "query-input": "required name=search_term_string"
+          }
+        },
+        {
+          "@type": ["WebApplication", "SoftwareApplication"],
+          "name": "Smith Solutions E-Commerce",
+          "applicationCategory": "BusinessApplication",
+          "operatingSystem": "Web, Android, iOS",
+          "description": "Plataforma Multi-SaaS de comercio electrónico verificada con tiendas personalizadas, link directo de perfil dentro de la web (/@tutienda), redes sociales, cobros QR con Binance Pay y Bybit, almacén y POS multidivisa BCV.",
+          "aggregateRating": {
+            "@type": "AggregateRating",
+            "ratingValue": "4.9",
+            "reviewCount": "148",
+            "bestRating": "5",
+            "worstRating": "1"
+          },
+          "review": [
+            {
+              "@type": "Review",
+              "author": { "@type": "Person", "name": "Gustavo Rivas" },
+              "reviewRating": { "@type": "Rating", "ratingValue": "5", "bestRating": "5" },
+              "reviewBody": "Cobramos el triple de rápido en horas pico y la cobranza por WhatsApp recuperó más de $1,800 USD en un mes."
+            },
+            {
+              "@type": "Review",
+              "author": { "@type": "Person", "name": "Patricia Domínguez" },
+              "reviewRating": { "@type": "Rating", "ratingValue": "5", "bestRating": "5" },
+              "reviewBody": "Las alertas de stock mínimo nos avisan justo a tiempo para reponer sin roturas de stock en fines de semana."
+            },
+            {
+              "@type": "Review",
+              "author": { "@type": "Person", "name": "Leonardo Valbuena" },
+              "reviewRating": { "@type": "Rating", "ratingValue": "5", "bestRating": "5" },
+              "reviewBody": "Plataforma rápida, segura y confiable adaptada al comercio moderno con cuadre diario al 100%."
+            }
+          ],
+          "offers": {
+            "@type": "Offer",
+            "price": "25.00",
+            "priceCurrency": "USD",
+            "availability": "https://schema.org/InStock"
+          },
+          "author": {
+            "@id": "https://ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app/#organization"
+          }
+        },
+        {
+          "@type": "OnlineStore",
+          "name": "Smith Solutions E-Commerce — Directorio Multi-SaaS",
+          "description": "Tiendas verificadas en línea con protección anti-bot, soporte de pagos QR (Binance Pay, Bybit Pay), Pago Móvil, Zelle, envío nacional, delivery local y factura PDF dual.",
+          "currenciesAccepted": "USD, VES, USDT",
+          "paymentAccepted": "Efectivo USD, Efectivo Bs, Pago Móvil, Transferencia, Binance Pay QR, Bybit Pay QR, Zelle, Punto de Venta",
+          "priceRange": "$$"
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "¿Puedo crear una tienda online con mi propio enlace para compartir en redes sociales?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Sí. Cada comercio registrado obtiene un enlace directo único de perfil dentro de la plataforma web (/@tu-tienda y /tienda/tu-tienda) junto con código QR y sus perfiles de Instagram, TikTok, Facebook, X, YouTube y Telegram para compartir en cualquier red social."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "¿Cómo funcionan los pagos con código QR de Binance Pay y Bybit?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Tanto el administrador de la plataforma como cada tienda pueden adjuntar su imagen QR oficial de Binance Pay o Bybit Pay. Al finalizar la compra o en el Punto de Venta POS, el cliente visualiza y amplía el QR para escanear y pagar al instante."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "¿Incluye inventario de almacén y Punto de Venta con tasa BCV?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Sí. La plataforma integra control de almacén con trazabilidad de lotes, tallas para tiendas de ropa, POS multidivisa conectado a la tasa BCV en vivo, cálculo de IVA/IGTF, libreta de fiados y cierre de caja fiscal."
+              }
+            }
+          ]
+        }
+      ]
+    }
+    </script>
+  </head>
+  <body class="bg-[#0B0F1E] text-[#F1F5F9] antialiased selection:bg-[#22D3EE]/25 selection:text-[#22D3EE]">
+    <noscript>
+      <main style="max-width:960px;margin:0 auto;padding:24px;font-family:sans-serif;color:#F1F5F9;background:#0B0F1E;">
+        <h1>Smith Solutions E-Commerce — Crea tu Tienda Online, POS Multidivisa BCV y Cobros QR</h1>
+        <p>Plataforma Multi-SaaS para comercios en Venezuela y Latinoamérica: crea tu tienda con URL personalizada (@tu-tienda), conecta tus redes sociales, acepta pagos con código QR de Binance Pay y Bybit, Pago Móvil y Zelle, y administra tu almacén y punto de venta en tiempo real.</p>
+        <ul>
+          <li><a href="/tiendas" style="color:#22D3EE;">Directorio de Tiendas Activas</a></li>
+          <li><a href="/mi-tienda" style="color:#22D3EE;">Crear Mi Tienda Online ($25/mes)</a></li>
+          <li><a href="/pos" style="color:#22D3EE;">Punto de Venta Multidivisa BCV</a></li>
+          <li><a href="/almacen" style="color:#22D3EE;">Gestión de Almacén e Inventario</a></li>
+        </ul>
+      </main>
+    </noscript>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

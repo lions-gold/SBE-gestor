@@ -1,0 +1,10 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "smith-solutions-ecommerce"
+compatibility_date = "2025-03-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"
+
+[vars]
+VITE_USE_SAME_ORIGIN_AUTH = "true"
+VITE_GA_MEASUREMENT_ID = "G-SM1TH2026EC"
+VITE_GSC_VERIFICATION = "SmithSolutionsECommerce-GSC-2026-Verified"
