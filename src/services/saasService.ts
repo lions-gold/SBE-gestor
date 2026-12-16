@@ -71,6 +71,7 @@ import {
   StoreOrderItem,
   StoreOwnerClaim,
   StorePaymentMethod,
+  StorePlanTier,
   StoreProduct,
   StoreReferral,
   StoreSocialLinks,
@@ -80,6 +81,7 @@ import {
   SubscriptionPayment,
   SubscriptionPaymentMethod,
 } from '../types';
+import { getEffectiveStoreProductPrice } from '../utils/enterpriseSaasHelpers';
 
 export {
   detectAuthEnvironment,
@@ -90,6 +92,9 @@ export {
 
 export const DEFAULT_BILLING_SETTINGS: PlatformBillingSettings = {
   monthlyPriceUSD: 25,
+  starterPriceUSD: 15,
+  proPriceUSD: 25,
+  enterprisePriceUSD: 59,
   bankTransfers:
     'Por configurar por el Administrador (empresaalhadiqainvest@gmail.com). Solicita los datos bancarios actualizados por WhatsApp o espera la carga oficial.',
   pagoMovil: 'Por configurar por el Administrador en el Panel Admin.',
@@ -346,6 +351,9 @@ export async function getPlatformBillingSettings(): Promise<PlatformBillingSetti
       supportWhatsapp: data.supportWhatsapp || DEFAULT_BILLING_SETTINGS.supportWhatsapp,
       warehousePosEnabled: Boolean(data.warehousePosEnabled),
       referralRewardUSD: typeof data.referralRewardUSD === 'number' ? data.referralRewardUSD : 25,
+      starterPriceUSD: typeof data.starterPriceUSD === 'number' ? data.starterPriceUSD : 15,
+      proPriceUSD: typeof data.proPriceUSD === 'number' ? data.proPriceUSD : 25,
+      enterprisePriceUSD: typeof data.enterprisePriceUSD === 'number' ? data.enterprisePriceUSD : 59,
       updatedAt: data.updatedAt,
     };
   } catch (error) {
@@ -376,6 +384,9 @@ export function subscribePlatformBillingSettings(
         supportWhatsapp: data.supportWhatsapp || DEFAULT_BILLING_SETTINGS.supportWhatsapp,
         warehousePosEnabled: Boolean(data.warehousePosEnabled),
         referralRewardUSD: typeof data.referralRewardUSD === 'number' ? data.referralRewardUSD : 25,
+        starterPriceUSD: typeof data.starterPriceUSD === 'number' ? data.starterPriceUSD : 15,
+        proPriceUSD: typeof data.proPriceUSD === 'number' ? data.proPriceUSD : 25,
+        enterprisePriceUSD: typeof data.enterprisePriceUSD === 'number' ? data.enterprisePriceUSD : 59,
         updatedAt: data.updatedAt,
       });
     },
@@ -393,6 +404,18 @@ export async function savePlatformBillingSettings(
     const ref = doc(db, 'platformSettings', 'billing');
     const payload: Record<string, unknown> = {
       monthlyPriceUSD: Number(settings.monthlyPriceUSD) || 25,
+      starterPriceUSD:
+        typeof settings.starterPriceUSD === 'number' && settings.starterPriceUSD >= 1
+          ? Number(settings.starterPriceUSD)
+          : 15,
+      proPriceUSD:
+        typeof settings.proPriceUSD === 'number' && settings.proPriceUSD >= 1
+          ? Number(settings.proPriceUSD)
+          : 25,
+      enterprisePriceUSD:
+        typeof settings.enterprisePriceUSD === 'number' && settings.enterprisePriceUSD >= 1
+          ? Number(settings.enterprisePriceUSD)
+          : 59,
       bankTransfers: (settings.bankTransfers || '').trim().slice(0, 1000),
       pagoMovil: (settings.pagoMovil || '').trim().slice(0, 500),
       binancePay: (settings.binancePay || '').trim().slice(0, 300),
@@ -1580,7 +1603,15 @@ export async function updateStoreTenantByOwner(
       registeredOwnerName: optionalMerged.registeredOwnerName,
       businessWhatsapp: optionalMerged.businessWhatsapp,
       status: store.status,
-      subscriptionPriceUSD: 25,
+      subscriptionPriceUSD: store.subscriptionPriceUSD || 25,
+      planTier: store.planTier || 'pro',
+      ...(store.billingCycle ? { billingCycle: store.billingCycle } : {}),
+      ...(store.subscriptionExpiresAt ? { subscriptionExpiresAt: store.subscriptionExpiresAt } : {}),
+      ...(store.autoRenewEnabled !== undefined ? { autoRenewEnabled: store.autoRenewEnabled } : {}),
+      ...(store.customDomain ? { customDomain: store.customDomain } : {}),
+      ...(store.customDomainVerified !== undefined ? { customDomainVerified: store.customDomainVerified } : {}),
+      ...(store.customDomainVerificationToken ? { customDomainVerificationToken: store.customDomainVerificationToken } : {}),
+      ...(store.customDomainCheckedAt ? { customDomainCheckedAt: store.customDomainCheckedAt } : {}),
       nationalShippingEnabled: optionalMerged.nationalShippingEnabled,
       localDeliveryEnabled: optionalMerged.localDeliveryEnabled,
       pickupEnabled: optionalMerged.pickupEnabled,
@@ -1630,6 +1661,38 @@ export async function adminSetStoreWarehousePos(
       warehousePosEnabled: enabled,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminUpdateStorePlan(
+  store: StoreTenant,
+  updates: {
+    planTier: StorePlanTier;
+    subscriptionPriceUSD?: number;
+    billingCycle?: 'monthly' | 'annual';
+    subscriptionExpiresAt?: string;
+    autoRenewEnabled?: boolean;
+  }
+): Promise<void> {
+  const path = `stores/${store.id}`;
+  try {
+    const defaultPrice = updates.planTier === 'starter' ? 15 : updates.planTier === 'enterprise' ? 59 : 25;
+    const payload: Record<string, unknown> = {
+      planTier: updates.planTier,
+      subscriptionPriceUSD:
+        typeof updates.subscriptionPriceUSD === 'number' && updates.subscriptionPriceUSD > 0
+          ? updates.subscriptionPriceUSD
+          : defaultPrice,
+      billingCycle: updates.billingCycle || store.billingCycle || 'monthly',
+      autoRenewEnabled: updates.autoRenewEnabled ?? store.autoRenewEnabled ?? false,
+      updatedAt: serverTimestamp(),
+    };
+    if (updates.subscriptionExpiresAt && updates.subscriptionExpiresAt.trim()) {
+      payload.subscriptionExpiresAt = updates.subscriptionExpiresAt.trim().slice(0, 40);
+    }
+    await updateDoc(doc(db, 'stores', store.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1875,7 +1938,15 @@ export async function adminUpdateStoreAndOwner(
       registeredOwnerName: cleanOwnerName,
       businessWhatsapp: cleanWhatsapp,
       status: updates.status ?? store.status,
-      subscriptionPriceUSD: 25,
+      subscriptionPriceUSD: store.subscriptionPriceUSD || 25,
+      planTier: store.planTier || 'pro',
+      ...(store.billingCycle ? { billingCycle: store.billingCycle } : {}),
+      ...(store.subscriptionExpiresAt ? { subscriptionExpiresAt: store.subscriptionExpiresAt } : {}),
+      ...(store.autoRenewEnabled !== undefined ? { autoRenewEnabled: store.autoRenewEnabled } : {}),
+      ...(store.customDomain ? { customDomain: store.customDomain } : {}),
+      ...(store.customDomainVerified !== undefined ? { customDomainVerified: store.customDomainVerified } : {}),
+      ...(store.customDomainVerificationToken ? { customDomainVerificationToken: store.customDomainVerificationToken } : {}),
+      ...(store.customDomainCheckedAt ? { customDomainCheckedAt: store.customDomainCheckedAt } : {}),
       nationalShippingEnabled: optionalMerged.nationalShippingEnabled,
       localDeliveryEnabled: optionalMerged.localDeliveryEnabled,
       pickupEnabled: optionalMerged.pickupEnabled,
@@ -2417,6 +2488,12 @@ export interface StoreProductInput {
   description: string;
   priceUSD: number;
   costUSD?: number;
+  flashOfferPriceUSD?: number;
+  flashOfferEndsAt?: string;
+  wholesaleMinQty?: number;
+  wholesalePriceUSD?: number;
+  branchId?: string;
+  branchName?: string;
   rating: number;
   reviewCount?: number;
   imageUrl?: string;
@@ -2475,6 +2552,36 @@ function buildProductFirestoreDoc(
 
   if (typeof input.costUSD === 'number' && !Number.isNaN(input.costUSD) && input.costUSD >= 0) {
     payload.costUSD = Number(input.costUSD);
+  }
+  if (
+    typeof input.flashOfferPriceUSD === 'number' &&
+    !Number.isNaN(input.flashOfferPriceUSD) &&
+    input.flashOfferPriceUSD > 0
+  ) {
+    payload.flashOfferPriceUSD = Number(input.flashOfferPriceUSD);
+  }
+  if (input.flashOfferEndsAt && input.flashOfferEndsAt.trim()) {
+    payload.flashOfferEndsAt = input.flashOfferEndsAt.trim().slice(0, 40);
+  }
+  if (
+    typeof input.wholesaleMinQty === 'number' &&
+    !Number.isNaN(input.wholesaleMinQty) &&
+    input.wholesaleMinQty >= 2
+  ) {
+    payload.wholesaleMinQty = Math.floor(input.wholesaleMinQty);
+  }
+  if (
+    typeof input.wholesalePriceUSD === 'number' &&
+    !Number.isNaN(input.wholesalePriceUSD) &&
+    input.wholesalePriceUSD > 0
+  ) {
+    payload.wholesalePriceUSD = Number(input.wholesalePriceUSD);
+  }
+  if (input.branchId && input.branchId.trim()) {
+    payload.branchId = input.branchId.trim().slice(0, 128);
+  }
+  if (input.branchName && input.branchName.trim()) {
+    payload.branchName = input.branchName.trim().slice(0, 100);
   }
   if (typeof input.reviewCount === 'number' && input.reviewCount >= 0) {
     payload.reviewCount = Math.floor(input.reviewCount);
@@ -2917,6 +3024,16 @@ export async function createStoreOrderInCloud(
   if (orderInput.shippingDetails && orderInput.shippingDetails.trim()) {
     payload.shippingDetails = orderInput.shippingDetails.trim().slice(0, 300);
   }
+  if (orderInput.promoCouponCode && orderInput.promoCouponCode.trim()) {
+    payload.promoCouponCode = orderInput.promoCouponCode.trim().toUpperCase().slice(0, 40);
+  }
+  if (
+    typeof orderInput.promoDiscountUSD === 'number' &&
+    !Number.isNaN(orderInput.promoDiscountUSD) &&
+    orderInput.promoDiscountUSD > 0
+  ) {
+    payload.promoDiscountUSD = Number(orderInput.promoDiscountUSD.toFixed(2));
+  }
 
   try {
     const batch = writeBatch(db);
@@ -2927,6 +3044,7 @@ export async function createStoreOrderInCloud(
     cartItems.forEach((item, idx) => {
       const itemId = makeSafeDocId(`item${idx}`);
       const itemQty = Math.max(1, Math.floor(item.quantity));
+      const effectivePrice = getEffectiveStoreProductPrice(item.product, itemQty).unitPriceUSD;
       const itemPayload: Record<string, unknown> = {
         id: itemId,
         orderId,
@@ -2936,8 +3054,8 @@ export async function createStoreOrderInCloud(
         productId: item.product.id,
         productName: (item.product.name || 'Producto').trim().slice(0, 140),
         quantity: itemQty,
-        unitPriceUSD: Math.max(0, Number(item.product.priceUSD) || 0),
-        subtotalUSD: Number((item.product.priceUSD * itemQty).toFixed(2)),
+        unitPriceUSD: effectivePrice,
+        subtotalUSD: Number((effectivePrice * itemQty).toFixed(2)),
       };
       if (item.product.sku && item.product.sku.trim()) {
         itemPayload.sku = item.product.sku.trim().slice(0, 60);

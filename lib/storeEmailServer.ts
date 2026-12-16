@@ -1,3 +1,4 @@
+import dns from 'dns';
 import nodemailer from 'nodemailer';
 import { verifyUnifiedBearerToken } from './authSyncServer';
 
@@ -25,33 +26,60 @@ function isValidEmail(email?: string): email is string {
   return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
+function isPrivateOrReservedIp(ip: string): boolean {
+  const normalized = ip.trim().toLowerCase().replace(/^::ffff:/, '');
+  if (
+    !normalized ||
+    normalized === '::1' ||
+    normalized === '::' ||
+    normalized === '0.0.0.0' ||
+    normalized.startsWith('127.') ||
+    normalized.startsWith('10.') ||
+    normalized.startsWith('169.254.') ||
+    normalized.startsWith('192.168.') ||
+    normalized.startsWith('fc') ||
+    normalized.startsWith('fd') ||
+    normalized.startsWith('fe80')
+  ) {
+    return true;
+  }
+  const m172 = /^172\.(\d{1,3})\./.exec(normalized);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  const m100 = /^100\.(\d{1,3})\./.exec(normalized);
+  if (m100) {
+    const second = Number(m100[1]);
+    if (second >= 64 && second <= 127) return true;
+  }
+  return false;
+}
+
 function isBlockedInternalSmtpHost(host: string): boolean {
   const lower = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (
     !lower ||
     lower === 'localhost' ||
-    lower === '::1' ||
-    lower === '0.0.0.0' ||
-    lower.startsWith('127.') ||
-    lower.startsWith('10.') ||
-    lower.startsWith('169.254.') ||
-    lower.startsWith('192.168.') ||
-    lower.startsWith('fc') ||
-    lower.startsWith('fd') ||
-    lower.startsWith('fe80') ||
     lower.endsWith('.local') ||
-    lower.endsWith('.internal')
+    lower.endsWith('.internal') ||
+    isPrivateOrReservedIp(lower)
   ) {
     return true;
   }
-  const m172 = /^172\.(\d{1,3})\./.exec(lower);
-  if (m172) {
-    const secondOctet = Number(m172[1]);
-    if (secondOctet >= 16 && secondOctet <= 31) {
-      return true;
-    }
-  }
   return false;
+}
+
+export async function hasUnsafeResolvedDnsTarget(host: string): Promise<boolean> {
+  if (isBlockedInternalSmtpHost(host)) return true;
+  try {
+    if (typeof dns?.promises?.lookup !== 'function') return false;
+    const records = await dns.promises.lookup(host, { all: true });
+    if (!Array.isArray(records) || records.length === 0) return false;
+    return records.some((rec) => isPrivateOrReservedIp(rec.address));
+  } catch {
+    return false;
+  }
 }
 
 export interface StoreEmailProviderConfigInput {
@@ -463,7 +491,7 @@ export async function handleStoreEmailDispatch(
     const user = sanitizeHeaderLine(cfg.smtpUser || '', 160);
     const pass = String(cfg.smtpPass || '');
 
-    if (!host || !/^[a-zA-Z0-9.-]+$/.test(host) || !host.includes('.') || isBlockedInternalSmtpHost(host)) {
+    if (!host || !/^[a-zA-Z0-9.-]+$/.test(host) || !host.includes('.') || (await hasUnsafeResolvedDnsTarget(host))) {
       return {
         ok: false,
         status: 400,
@@ -776,7 +804,7 @@ export async function handleVerifySmtpConnection(
     };
   }
 
-  if (isBlockedInternalSmtpHost(host)) {
+  if (await hasUnsafeResolvedDnsTarget(host)) {
     return {
       ok: false,
       status: 400,

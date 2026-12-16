@@ -97,6 +97,9 @@ export interface ResolvedPublicStore {
   clothingSizesEnabled?: boolean;
   defaultClothingSizes?: string[];
   referralCode?: string;
+  planTier?: string;
+  customDomain?: string;
+  customDomainVerified?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -331,6 +334,9 @@ function decodeFirestoreFields(fields?: FirestoreFieldMap): ResolvedPublicStore 
     clothingSizesEnabled: fields.clothingSizesEnabled ? bool('clothingSizesEnabled') : undefined,
     defaultClothingSizes,
     referralCode: str('referralCode') || undefined,
+    planTier: str('planTier') || undefined,
+    customDomain: str('customDomain') || undefined,
+    customDomainVerified: fields.customDomainVerified ? bool('customDomainVerified') : undefined,
     createdAt: ts('createdAt'),
     updatedAt: ts('updatedAt'),
   };
@@ -421,6 +427,85 @@ export async function resolveActiveStoreServer(
     }
 
     storeResolveCache.set(clean, {
+      store: parsed,
+      expiresAt: Date.now() + CACHE_TTL_MS,
+    });
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveStoreByCustomDomainServer(
+  hostname: string
+): Promise<ResolvedPublicStore | null> {
+  const cleanHost = (hostname || '').toLowerCase().split(':')[0].replace(/\.+$/, '');
+  if (!cleanHost || isSharedHostingOrLocalHostServer(cleanHost)) return null;
+
+  const cacheKey = `domain:${cleanHost}`;
+  const cached = storeResolveCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.store;
+  }
+
+  const { projectId, firestoreDatabaseId, apiKey } = getFirebaseServerCfg();
+  if (!projectId) return null;
+  const dbId = firestoreDatabaseId || '(default)';
+
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(dbId)}/documents:runQuery${
+      apiKey ? `?key=${encodeURIComponent(apiKey)}` : ''
+    }`;
+
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'stores' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'status' },
+                    op: 'EQUAL',
+                    value: { stringValue: 'active' },
+                  },
+                },
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'customDomain' },
+                    op: 'EQUAL',
+                    value: { stringValue: cleanHost },
+                  },
+                },
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'customDomainVerified' },
+                    op: 'EQUAL',
+                    value: { booleanValue: true },
+                  },
+                },
+              ],
+            },
+          },
+          limit: 1,
+        },
+      }),
+      signal: AbortSignal.timeout(3500),
+    });
+
+    if (!resp.ok) return null;
+    const rows = (await resp.json()) as Array<{
+      document?: { name?: string; fields?: FirestoreFieldMap };
+    }>;
+    const docItem = rows.find((r) => r.document?.fields);
+    const parsed = decodeFirestoreFields(docItem?.document?.fields);
+    storeResolveCache.set(cacheKey, {
       store: parsed,
       expiresAt: Date.now() + CACHE_TTL_MS,
     });

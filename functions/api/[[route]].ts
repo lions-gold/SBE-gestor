@@ -38,16 +38,32 @@ import {
   handleOpenSourceLogout,
   handleOpenSourceSession,
 } from '../../lib/openSourceAuthServer';
-import { issueAntiBotChallenge, verifyAntiBotChallenge } from '../../lib/securityShieldServer';
+import {
+  inspectEdgeRequestSecurity,
+  issueAntiBotChallenge,
+  verifyAntiBotChallenge,
+} from '../../lib/securityShieldServer';
 import {
   extractStoreSlugFromRequest,
   resolveActiveStoreServer,
+  resolveStoreByCustomDomainServer,
 } from '../../lib/storefrontSeoServer';
+import {
+  CourierQuoteInput,
+  handleBillingWebhookConciliation,
+  handleCourierQuoteRequest,
+  handleDispatchStoreWebhookTest,
+  handleVerifyCustomDomain,
+  VerifyCustomDomainPayload,
+  WebhookTestPayload,
+} from '../../lib/saasPlatformExtensionsServer';
 import {
   CloudflarePagesContext,
   syncCloudflareEnvToProcess,
   withCloudflareSecurityHeaders,
 } from '../_cfTypes';
+
+const MAX_EDGE_JSON_BYTES = 1024 * 1024; // 1 MB
 
 function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   const headers = new Headers({
@@ -55,16 +71,27 @@ function jsonResponse(data: unknown, status = 200, extraHeaders?: Record<string,
     ...(extraHeaders || {}),
   });
   return withCloudflareSecurityHeaders(
-    new Response(JSON.stringify(data), { status, headers })
+    new Response(JSON.stringify(data), { status, headers }),
+    true
   );
 }
 
 async function readJsonBody<T>(request: Request): Promise<T> {
   try {
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > MAX_EDGE_JSON_BYTES) {
+      throw new Error('PAYLOAD_TOO_LARGE');
+    }
     const text = await request.text();
+    if (text.length > MAX_EDGE_JSON_BYTES) {
+      throw new Error('PAYLOAD_TOO_LARGE');
+    }
     if (!text) return {} as T;
     return JSON.parse(text) as T;
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+      throw err;
+    }
     return {} as T;
   }
 }
@@ -160,6 +187,36 @@ export async function onRequest(context: CloudflarePagesContext): Promise<Respon
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
   const authHeader = request.headers.get('authorization') || undefined;
+  const clientIp = (
+    request.headers.get('cf-connecting-ip') ||
+    request.headers.get('x-forwarded-for') ||
+    'unknown'
+  )
+    .split(',')[0]
+    .trim();
+
+  const edgeCheck = inspectEdgeRequestSecurity({
+    path,
+    rawUrl: `${url.pathname}${url.search}`,
+    method,
+    ip: clientIp,
+    userAgent: request.headers.get('user-agent') || '',
+    origin: request.headers.get('origin') || undefined,
+    referer: request.headers.get('referer') || undefined,
+    hasBearerAuth: Boolean(authHeader && authHeader.startsWith('Bearer ')),
+  });
+
+  if (!edgeCheck.allowed) {
+    const extra: Record<string, string> = {};
+    if (edgeCheck.retryAfterSeconds) {
+      extra['Retry-After'] = String(edgeCheck.retryAfterSeconds);
+    }
+    return jsonResponse(
+      { ok: false, error: edgeCheck.error || 'Solicitud bloqueada por seguridad.' },
+      edgeCheck.status || 429,
+      extra
+    );
+  }
 
   try {
     // 1. Health & Readiness Diagnostics
@@ -234,7 +291,43 @@ export async function onRequest(context: CloudflarePagesContext): Promise<Respon
       return jsonResponse(result, result.status && result.status >= 400 ? result.status : 200);
     }
 
-    // 7. Storefront Slug Resolution
+    // 6B. Custom Domain DNS Verification, Webhooks Test, Courier Quotes & Billing Webhook
+    if (path === '/api/stores/verify-domain') {
+      if (method !== 'POST') return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405);
+      const body = await readJsonBody<VerifyCustomDomainPayload>(request);
+      const result = await handleVerifyCustomDomain(body, authHeader);
+      return jsonResponse(result, result.status);
+    }
+
+    if (path === '/api/stores/webhooks/test') {
+      if (method !== 'POST') return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405);
+      const body = await readJsonBody<WebhookTestPayload>(request);
+      const result = await handleDispatchStoreWebhookTest(body, authHeader);
+      return jsonResponse(result, result.status);
+    }
+
+    if (path === '/api/stores/courier-quote') {
+      if (method !== 'POST') return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405);
+      const body = await readJsonBody<CourierQuoteInput>(request);
+      const result = await handleCourierQuoteRequest(body);
+      return jsonResponse(result, result.status);
+    }
+
+    if (path === '/api/billing/webhook') {
+      if (method !== 'POST') return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405);
+      const rawText = await request.text();
+      if (rawText.length > MAX_EDGE_JSON_BYTES) {
+        return jsonResponse({ ok: false, error: 'Payload demasiado grande.' }, 413);
+      }
+      const sig =
+        request.headers.get('x-smith-billing-signature') ||
+        request.headers.get('x-webhook-signature') ||
+        '';
+      const result = await handleBillingWebhookConciliation(rawText, sig);
+      return jsonResponse(result, result.status);
+    }
+
+    // 7. Storefront Slug & Custom Domain Resolution
     if (path === '/api/stores/resolve') {
       if (method !== 'GET') return jsonResponse({ ok: false, found: false, error: 'Method Not Allowed' }, 405);
       const rawSlug = url.searchParams.get('slug') || '';
@@ -245,13 +338,17 @@ export async function onRequest(context: CloudflarePagesContext): Promise<Respon
       url.searchParams.forEach((v, k) => {
         queryObj[k] = v;
       });
+      const customDomainStore = !rawSlug.trim() ? await resolveStoreByCustomDomainServer(host) : null;
       const candidateSlug =
-        rawSlug.trim() || extractStoreSlugFromRequest(url.pathname, queryObj, host) || '';
+        rawSlug.trim() ||
+        customDomainStore?.slug ||
+        extractStoreSlugFromRequest(url.pathname, queryObj, host) ||
+        '';
 
       if (!candidateSlug) {
         return jsonResponse({ ok: false, found: false, error: 'Slug de tienda requerido.' }, 400);
       }
-      const store = await resolveActiveStoreServer(candidateSlug);
+      const store = customDomainStore || (await resolveActiveStoreServer(candidateSlug));
       return jsonResponse(
         {
           ok: true,
@@ -345,6 +442,9 @@ export async function onRequest(context: CloudflarePagesContext): Promise<Respon
       404
     );
   } catch (err) {
+    if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+      return jsonResponse({ ok: false, error: 'Tamaño de carga útil excedido (máx 1 MB).' }, 413);
+    }
     console.error('Cloudflare Pages API error:', err);
     return jsonResponse(
       {

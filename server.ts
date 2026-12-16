@@ -57,13 +57,24 @@ import {
   isSharedHostingOrLocalHostServer,
   listActiveStoresForSitemap,
   resolveActiveStoreServer,
+  resolveStoreByCustomDomainServer,
 } from './lib/storefrontSeoServer';
+import {
+  CourierQuoteInput,
+  handleBillingWebhookConciliation,
+  handleCourierQuoteRequest,
+  handleDispatchStoreWebhookTest,
+  handleVerifyCustomDomain,
+  VerifyCustomDomainPayload,
+  WebhookTestPayload,
+} from './lib/saasPlatformExtensionsServer';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '1mb' }));
@@ -359,19 +370,75 @@ app.post('/api/security/verify-human', (req, res) => {
   return res.json({ ok: true });
 });
 
-// Storefront Subdomain / Slug TLS & Active-Store Resolution Endpoint
+// Custom Domain DNS Verification, Signed Webhooks Test, Courier Quotes & Billing Webhook
+app.post('/api/stores/verify-domain', async (req, res) => {
+  try {
+    const result = await handleVerifyCustomDomain(
+      (req.body || {}) as VerifyCustomDomainPayload,
+      req.headers.authorization
+    );
+    return res.status(result.status).json(result);
+  } catch (err) {
+    console.error('Server /api/stores/verify-domain error:', err);
+    return res.status(500).json({
+      ok: false,
+      verified: false,
+      message: 'Error interno al verificar DNS del dominio personalizado.',
+    });
+  }
+});
+
+app.post('/api/stores/webhooks/test', async (req, res) => {
+  try {
+    const result = await handleDispatchStoreWebhookTest(
+      (req.body || {}) as WebhookTestPayload,
+      req.headers.authorization
+    );
+    return res.status(result.status).json(result);
+  } catch (err) {
+    console.error('Server /api/stores/webhooks/test error:', err);
+    return res.status(500).json({
+      ok: false,
+      message: 'Error interno al enviar prueba de webhook.',
+    });
+  }
+});
+
+app.post('/api/stores/courier-quote', async (req, res) => {
+  try {
+    const result = await handleCourierQuoteRequest((req.body || {}) as CourierQuoteInput);
+    return res.status(result.status).json(result);
+  } catch (err) {
+    console.error('Server /api/stores/courier-quote error:', err);
+    return res.status(500).json({
+      ok: false,
+      message: 'Error interno al calcular tarifa de courier.',
+    });
+  }
+});
+
+app.post('/api/billing/webhook', async (req, res) => {
+  try {
+    const rawBody = JSON.stringify(req.body || {});
+    const sig = String(
+      req.headers['x-smith-billing-signature'] || req.headers['x-webhook-signature'] || ''
+    );
+    const result = await handleBillingWebhookConciliation(rawBody, sig);
+    return res.status(result.status).json(result);
+  } catch (err) {
+    console.error('Server /api/billing/webhook error:', err);
+    return res.status(500).json({
+      ok: false,
+      conciliated: false,
+      message: 'Error interno al conciliar webhook de facturación.',
+    });
+  }
+});
+
+// Storefront Subdomain / Slug / Custom Domain TLS & Active-Store Resolution Endpoint
 app.get('/api/stores/resolve', async (req, res) => {
   const rawSlug =
     typeof req.query.slug === 'string' ? req.query.slug : '';
-  const candidateSlug =
-    rawSlug.trim() ||
-    extractStoreSlugFromRequest(
-      req.path,
-      req.query as Record<string, unknown>,
-      req.headers.host || ''
-    ) ||
-    '';
-
   const host = req.headers.host || 'ais-pre-hdtyonewfttsukmm6b3ynl-909389987801.us-east1.run.app';
   const proto = String(
     req.headers['x-forwarded-proto'] ||
@@ -381,11 +448,22 @@ app.get('/api/stores/resolve', async (req, res) => {
     .trim();
   const baseOrigin = `${proto}://${host}`;
 
+  const customDomainStore = !rawSlug.trim() ? await resolveStoreByCustomDomainServer(host) : null;
+  const candidateSlug =
+    rawSlug.trim() ||
+    customDomainStore?.slug ||
+    extractStoreSlugFromRequest(
+      req.path,
+      req.query as Record<string, unknown>,
+      host
+    ) ||
+    '';
+
   if (!candidateSlug) {
     return res.status(400).json({ ok: false, found: false, error: 'Slug de tienda requerido.' });
   }
 
-  const store = await resolveActiveStoreServer(candidateSlug);
+  const store = customDomainStore || (await resolveActiveStoreServer(candidateSlug));
   res.setHeader('Cache-Control', 'public, max-age=30');
   return res.json({
     ok: true,
@@ -600,13 +678,16 @@ async function startServer() {
         .split(',')[0]
         .trim();
       const baseOrigin = `${proto}://${host}`;
-      const storeSlug = extractStoreSlugFromRequest(
-        req.path,
-        req.query as Record<string, unknown>,
-        host
-      );
+      const customDomainStore = await resolveStoreByCustomDomainServer(host);
+      const storeSlug =
+        customDomainStore?.slug ||
+        extractStoreSlugFromRequest(
+          req.path,
+          req.query as Record<string, unknown>,
+          host
+        );
       if (storeSlug && distIndexHtml) {
-        const resolvedStore = await resolveActiveStoreServer(storeSlug);
+        const resolvedStore = customDomainStore || (await resolveActiveStoreServer(storeSlug));
         if (resolvedStore) {
           const isCatalogOnly = req.path.startsWith('/catalogo/');
           const personalizedHtml = injectStorefrontSeoIntoHtml(
@@ -694,6 +775,17 @@ async function startServer() {
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running at http://localhost:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, closing HTTP server gracefully...`);
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer();

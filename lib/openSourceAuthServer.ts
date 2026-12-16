@@ -1,5 +1,10 @@
 import crypto from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
+import {
+  openEncryptedEnvelope,
+  sealEncryptedEnvelope,
+  timingSafeStringEqual,
+} from './cryptoVaultServer';
 
 export interface OpenSourceAuthUser {
   id: string;
@@ -42,36 +47,29 @@ export function isOpenSourceOAuthConfigured(): boolean {
   return Boolean(secret.length >= 16 && clientId && clientSecret);
 }
 
-function base64UrlEncode(input: Buffer | string): string {
-  return Buffer.from(input).toString('base64url');
-}
+const OAUTH_TX_CONTEXT = 'smith:oauth-tx:v1';
+const SESSION_CONTEXT = 'smith:session:v1';
 
-function base64UrlDecode(input: string): string {
-  return Buffer.from(input, 'base64url').toString('utf8');
-}
-
-function signPayload(payloadObj: object, secret: string): string {
-  const payload = base64UrlEncode(JSON.stringify(payloadObj));
-  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
-}
-
-function verifySignedToken<T>(token: string, secret: string): T | null {
-  if (!token || !secret) return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [payload, sig] = parts;
-  const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
-
-  const sigBuf = Buffer.from(sig);
-  const expectedBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expectedBuf.length) return null;
-  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
-
+function isMatchingSameOriginHeader(req: IncomingMessage): boolean {
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  const refererHeader = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
+  const candidate = originHeader || refererHeader;
+  if (!candidate) {
+    return typeof req.headers['x-requested-with'] === 'string' && req.headers['x-requested-with'].length > 0;
+  }
+  const expectedHost = (
+    (typeof req.headers['x-forwarded-host'] === 'string' && req.headers['x-forwarded-host']) ||
+    req.headers.host ||
+    ''
+  )
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (!expectedHost) return false;
   try {
-    return JSON.parse(base64UrlDecode(payload)) as T;
+    return new URL(candidate).host.toLowerCase() === expectedHost;
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -150,7 +148,8 @@ function sendRedirect(res: ServerResponse, location: string): void {
 function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('Pragma', 'no-cache');
   res.end(JSON.stringify(body));
 }
 
@@ -239,13 +238,14 @@ export function handleOpenSourceGoogleStart(req: IncomingMessage, res: ServerRes
   const codeVerifier = crypto.randomBytes(32).toString('base64url');
   const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
 
-  const txToken = signPayload(
+  const txToken = sealEncryptedEnvelope(
     {
       state,
       codeVerifier,
       returnTo: safeReturnTo,
       exp: Math.floor(Date.now() / 1000) + OAUTH_TX_TTL_SECONDS,
     } satisfies OAuthTxPayload,
+    OAUTH_TX_CONTEXT,
     secret
   );
 
@@ -320,12 +320,12 @@ export async function handleOpenSourceGoogleCallback(
 
   const cookies = parseCookies(req.headers.cookie);
   const txCookie = cookies[OAUTH_STATE_COOKIE_NAME];
-  const tx = verifySignedToken<OAuthTxPayload>(txCookie || '', secret);
+  const tx = openEncryptedEnvelope<OAuthTxPayload>(txCookie || '', OAUTH_TX_CONTEXT, secret);
   clearTxCookie();
 
   if (
     !tx ||
-    tx.state !== state ||
+    !timingSafeStringEqual(tx.state, state) ||
     tx.exp < Math.floor(Date.now() / 1000)
   ) {
     sendRedirect(
@@ -408,7 +408,7 @@ export async function handleOpenSourceGoogleCallback(
       expiresAt: nowSec + SESSION_TTL_SECONDS,
     };
 
-    const sessionToken = signPayload(sessionUser, secret);
+    const sessionToken = sealEncryptedEnvelope(sessionUser, SESSION_CONTEXT, secret);
     appendSetCookie(
       res,
       buildCookieString(SESSION_COOKIE_NAME, sessionToken, {
@@ -440,7 +440,7 @@ export function readOpenSourceSession(req: IncomingMessage): OpenSourceAuthUser 
   const cookies = parseCookies(req.headers.cookie);
   const token = cookies[SESSION_COOKIE_NAME];
   if (!token) return null;
-  const parsed = verifySignedToken<OpenSourceAuthUser>(token, secret);
+  const parsed = openEncryptedEnvelope<OpenSourceAuthUser>(token, SESSION_CONTEXT, secret);
   if (!parsed || parsed.expiresAt < Math.floor(Date.now() / 1000)) {
     return null;
   }
@@ -459,6 +459,10 @@ export function handleOpenSourceSession(req: IncomingMessage, res: ServerRespons
 }
 
 export function handleOpenSourceLogout(req: IncomingMessage, res: ServerResponse): void {
+  if (!isMatchingSameOriginHeader(req)) {
+    sendJson(res, 403, { ok: false, error: 'Origen no autorizado para cerrar sesión.' });
+    return;
+  }
   const secure = isSecureCookieRequest(req);
   appendSetCookie(
     res,

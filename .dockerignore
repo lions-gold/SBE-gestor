@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dev-dist/
+build/
+coverage/
+.git/
+.github/
+.aistudio/
+.env
+.env.*
+!.env.example
+supabase-selfhost/volumes/
+*.log
+.DS_Store

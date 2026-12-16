@@ -32,17 +32,24 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Heart,
+  Flame,
+  Send,
 } from 'lucide-react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth } from '../firebase';
 import {
   GuideVideoAudience,
   ShippingType,
+  StoreApiIntegration,
   StoreCartItem,
   StoreOrder,
   StorePaymentMethod,
   StoreProduct,
+  StoreProductReview,
+  StorePromoCoupon,
   StoreTenant,
+  UserWishlistItem,
 } from '../types';
 import {
   createStoreOrderInCloud,
@@ -53,6 +60,16 @@ import {
   subscribePublicStorePaymentMethods,
   subscribePublicStoreProducts,
 } from '../services/saasService';
+import {
+  incrementPromoCouponUsage,
+  requestCourierShippingQuote,
+  submitStoreProductReview,
+  subscribeStoreProductReviews,
+  subscribeUserWishlist,
+  toggleUserWishlistItem,
+  validateStorePromoCouponCode,
+} from '../services/enterpriseSaasService';
+import { getEffectiveStoreProductPrice } from '../utils/enterpriseSaasHelpers';
 import {
   createCustomerRequest,
   markPendingCheckoutUserCompleted,
@@ -204,6 +221,30 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
     registeredInCloud: boolean;
   } | null>(null);
 
+  // Enterprise storefront features: Wishlist, Reviews, Promo Coupons & Courier Quote
+  const [wishlistItems, setWishlistItems] = useState<UserWishlistItem[]>([]);
+  const [wishlistOnly, setWishlistOnly] = useState(false);
+  const [storeReviews, setStoreReviews] = useState<StoreProductReview[]>([]);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [isSavingReview, setIsSavingReview] = useState(false);
+  const [reviewFeedback, setReviewFeedback] = useState<string | null>(null);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    coupon: StorePromoCoupon;
+    discountUSD: number;
+  } | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [isValidatingPromo, setIsValidatingPromo] = useState(false);
+  const [selectedCourier, setSelectedCourier] =
+    useState<StoreApiIntegration['defaultCourier']>('MRW');
+  const [courierQuote, setCourierQuote] = useState<{
+    courier: string;
+    totalUSD: number;
+    estimatedDays: string;
+  } | null>(null);
+  const [isQuotingCourier, setIsQuotingCourier] = useState(false);
+
   useEffect(() => {
     if (isCartOpen) {
       checkoutMountedAtRef.current = Date.now();
@@ -252,6 +293,11 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
     });
     return () => unsubAuth();
   }, []);
+
+  useEffect(() => {
+    const unsub = subscribeUserWishlist(user?.uid, setWishlistItems);
+    return () => unsub();
+  }, [user?.uid]);
 
   useEffect(() => {
     // Hydrate cached active stores immediately so offline browsing works smoothly
@@ -370,9 +416,11 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
         );
       }
     });
+    const unsubReviews = subscribeStoreProductReviews(selectedStore.id, setStoreReviews);
     return () => {
       unsub();
       unsubPay();
+      unsubReviews();
     };
   }, [selectedStore]);
 
@@ -381,8 +429,14 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
     setProductQuery('');
     setProductCategoryFilter('all');
     setProductSizeFilter('all');
+    setWishlistOnly(false);
     setSelectedSizesByProduct({});
     setQuickViewProduct(null);
+    setAppliedCoupon(null);
+    setPromoCodeInput('');
+    setPromoError(null);
+    setCourierQuote(null);
+    setReviewFeedback(null);
   }, [selectedStore?.id]);
 
   const storeCategories = useMemo(() => {
@@ -434,9 +488,37 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
     return normalizeSizeList(allSizes);
   }, [products]);
 
+  const storeWishlistProductIds = useMemo(() => {
+    if (!selectedStore) return new Set<string>();
+    return new Set(
+      wishlistItems
+        .filter((w) => w.storeId === selectedStore.id)
+        .map((w) => w.productId)
+    );
+  }, [wishlistItems, selectedStore]);
+
+  const productReviewStatsMap = useMemo(() => {
+    const grouped: Record<string, { avg: number; count: number; list: StoreProductReview[] }> = {};
+    for (const r of storeReviews) {
+      if (!grouped[r.productId]) {
+        grouped[r.productId] = { avg: 0, count: 0, list: [] };
+      }
+      grouped[r.productId].list.push(r);
+    }
+    Object.values(grouped).forEach((entry) => {
+      entry.count = entry.list.length;
+      const sum = entry.list.reduce((acc, r) => acc + Number(r.rating || 5), 0);
+      entry.avg = entry.count > 0 ? Number((sum / entry.count).toFixed(1)) : 5;
+    });
+    return grouped;
+  }, [storeReviews]);
+
   const filteredProducts = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
     return products.filter((p) => {
+      if (wishlistOnly && !storeWishlistProductIds.has(p.id)) {
+        return false;
+      }
       if (productCategoryFilter !== 'all') {
         if ((p.category || '').trim().toLowerCase() !== productCategoryFilter.toLowerCase()) {
           return false;
@@ -458,7 +540,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
         normalizeSizeList(p.availableSizes).some((s) => s.toLowerCase().includes(q))
       );
     });
-  }, [products, productQuery, productCategoryFilter, productSizeFilter, lang]);
+  }, [products, productQuery, productCategoryFilter, productSizeFilter, wishlistOnly, storeWishlistProductIds, lang]);
 
   const activeCart = useMemo(() => {
     if (!selectedStore) return EMPTY_STORE_CART;
@@ -467,19 +549,26 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
 
   const cartItemCount = activeCart.reduce((acc, i) => acc + i.quantity, 0);
   const cartSubtotalUSD = activeCart.reduce(
-    (acc, i) => acc + i.product.priceUSD * i.quantity,
+    (acc, i) => acc + getEffectiveStoreProductPrice(i.product, i.quantity).unitPriceUSD * i.quantity,
     0
   );
+
+  const promoDiscountUSD = appliedCoupon
+    ? Math.min(cartSubtotalUSD, appliedCoupon.discountUSD)
+    : 0;
 
   const shippingFeeUSD = useMemo(() => {
     if (!selectedStore) return 0;
     if (shippingType === 'Delivery Local' && selectedStore.localDeliveryEnabled) {
       return selectedStore.localDeliveryFeeUSD || 0;
     }
+    if (shippingType === 'Envío Nacional' && courierQuote) {
+      return courierQuote.totalUSD;
+    }
     return 0;
-  }, [selectedStore, shippingType]);
+  }, [selectedStore, shippingType, courierQuote]);
 
-  const totalUSD = cartSubtotalUSD + shippingFeeUSD;
+  const totalUSD = Math.max(0, cartSubtotalUSD - promoDiscountUSD) + shippingFeeUSD;
   const totalBs = totalUSD * exchangeRate;
 
   // Track verified buyers who start checkout with items in cart so Store Admin sees pending users
@@ -696,13 +785,16 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
       `*${tr('Teléfono:', 'Phone:', '电话：')}* ${order.customerPhone}`,
       ``,
       `*${tr('Productos:', 'Items:', '商品清单：')}*`,
-      ...items.map(
-        (i) =>
-          `• ${i.quantity}x ${i.product.name}${i.selectedSize ? ` [${tr('Talla:', 'Size:', '尺码：')} ${translateSizeTokenLabel(i.selectedSize, lang)}]` : ''} ($${(i.product.priceUSD * i.quantity).toFixed(2)})`
-      ),
+      ...items.map((i) => {
+        const eff = getEffectiveStoreProductPrice(i.product, i.quantity).unitPriceUSD;
+        return `• ${i.quantity}x ${i.product.name}${i.selectedSize ? ` [${tr('Talla:', 'Size:', '尺码：')} ${translateSizeTokenLabel(i.selectedSize, lang)}]` : ''} ($${(eff * i.quantity).toFixed(2)})`;
+      }),
       ``,
       `*${tr('Entrega:', 'Delivery:', '配送方式：')}* ${translateShippingTypeLabel(order.shippingType, lang)}${order.shippingDetails ? ` (${order.shippingDetails})` : ''}`,
       `*${tr('Envío:', 'Shipping:', '运费：')}* $${order.shippingFeeUSD.toFixed(2)} USD`,
+      ...(order.promoCouponCode && order.promoDiscountUSD
+        ? [`*${tr('Cupón:', 'Coupon:', '优惠券：')}* ${order.promoCouponCode} (-$${order.promoDiscountUSD.toFixed(2)} USD)`]
+        : []),
       `*${tr('Método de Pago:', 'Payment Method:', '付款方式：')}* ${translatePaymentMethodLabel(order.paymentMethod, lang)}`,
       `*${tr('TOTAL:', 'TOTAL:', '总计：')}* $${order.totalUSD.toFixed(2)} USD (${order.totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })} Bs.)`,
       ``,
@@ -710,6 +802,97 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
     ].join('\n');
 
     return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(lines)}`;
+  };
+
+  const handleToggleWishlist = async (product: StoreProduct) => {
+    if (!selectedStore) return;
+    let activeUser = user;
+    if (!activeUser) {
+      try {
+        activeUser = await signInWithGoogleAccount();
+        setUser(activeUser);
+      } catch {
+        return;
+      }
+    }
+    if (!activeUser) return;
+    const saved = storeWishlistProductIds.has(product.id);
+    await toggleUserWishlistItem(activeUser, selectedStore, product, saved).catch(() => {});
+  };
+
+  const handleApplyPromoCoupon = async () => {
+    if (!selectedStore || !promoCodeInput.trim()) return;
+    setPromoError(null);
+    setIsValidatingPromo(true);
+    try {
+      const res = await validateStorePromoCouponCode(
+        selectedStore.id,
+        promoCodeInput,
+        cartSubtotalUSD
+      );
+      if (!res.valid || !res.coupon) {
+        setAppliedCoupon(null);
+        setPromoError(res.reason || tr('Cupón inválido.', 'Invalid coupon.', '优惠券无效。'));
+        return;
+      }
+      setAppliedCoupon({ coupon: res.coupon, discountUSD: res.discountUSD });
+      setPromoError(null);
+    } finally {
+      setIsValidatingPromo(false);
+    }
+  };
+
+  const handleRequestCourierQuote = async () => {
+    if (!selectedStore) return;
+    setIsQuotingCourier(true);
+    try {
+      const estimatedKg = Math.max(0.5, cartItemCount * 0.5);
+      const quote = await requestCourierShippingQuote({
+        courier: selectedCourier,
+        destinationCity: shippingDetails.trim() || 'Nacional',
+        weightKg: estimatedKg,
+        declaredValueUSD: cartSubtotalUSD,
+      });
+      setCourierQuote({
+        courier: quote.courier,
+        totalUSD: quote.totalUSD,
+        estimatedDays: quote.estimatedDays,
+      });
+      if (!shippingDetails.trim()) {
+        setShippingDetails(`${quote.courier} (${quote.estimatedDays})`);
+      }
+    } finally {
+      setIsQuotingCourier(false);
+    }
+  };
+
+  const handleSubmitProductReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedStore || !quickViewProduct) return;
+    let activeUser = user;
+    if (!activeUser) {
+      try {
+        activeUser = await signInWithGoogleAccount();
+        setUser(activeUser);
+      } catch {
+        return;
+      }
+    }
+    if (!activeUser) return;
+    setIsSavingReview(true);
+    setReviewFeedback(null);
+    try {
+      await submitStoreProductReview(activeUser, selectedStore, quickViewProduct, {
+        rating: reviewRating,
+        comment: reviewComment,
+      });
+      setReviewComment('');
+      setReviewFeedback(tr('Reseña publicada con éxito.', 'Review published.', '评价已发布。'));
+    } catch (err) {
+      setReviewFeedback(err instanceof Error ? err.message : tr('Error publicando reseña.', 'Error saving review.', '发布评价失败。'));
+    } finally {
+      setIsSavingReview(false);
+    }
   };
 
   const handleFinalizeOrder = async (e: React.FormEvent) => {
@@ -757,10 +940,10 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
     try {
       const invoiceNumber = `FAC-${Date.now().toString().slice(-6)}`;
       const itemsSummary = activeCart
-        .map(
-          (i) =>
-            `${i.quantity}x ${i.product.name}${i.selectedSize ? ` [Talla: ${i.selectedSize}]` : ''} ($${(i.product.priceUSD * i.quantity).toFixed(2)})`
-        )
+        .map((i) => {
+          const eff = getEffectiveStoreProductPrice(i.product, i.quantity).unitPriceUSD;
+          return `${i.quantity}x ${i.product.name}${i.selectedSize ? ` [Talla: ${i.selectedSize}]` : ''} ($${(eff * i.quantity).toFixed(2)})`;
+        })
         .join(' | ')
         .slice(0, 1950);
 
@@ -776,6 +959,8 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
         shippingFeeUSD,
         paymentMethod,
         subtotalUSD: cartSubtotalUSD,
+        promoCouponCode: appliedCoupon?.coupon.code,
+        promoDiscountUSD: promoDiscountUSD > 0 ? promoDiscountUSD : undefined,
         totalUSD,
         totalBs,
         exchangeRate,
@@ -867,10 +1052,16 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
           selectedStore.id,
           normalizeSafeNotificationId('pending_checkout', `chk_${activeUser.uid}`)
         ).catch(() => {});
+        if (appliedCoupon) {
+          incrementPromoCouponUsage(selectedStore.id, appliedCoupon.coupon).catch(() => {});
+        }
 
         // Genera el PDF Dual: Página 1 Factura Original Cliente + Página 2 Factura Copia Dueño de Tienda
         exportStoreOrderInvoicePDF(selectedStore, savedOrder, snapshotItems, 'dual', lang);
         clearStoreCart();
+        setAppliedCoupon(null);
+        setPromoCodeInput('');
+        setCourierQuote(null);
         setIsCartOpen(false);
       } catch (cloudErr) {
         if (isNetworkOrOfflineError(cloudErr)) {
@@ -1486,13 +1677,29 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
               />
             </div>
 
-            <div className="text-xs font-mono text-slate-400 tabular-nums">
-              {filteredProducts.length}{' '}
-              {tr(
-                filteredProducts.length === 1 ? 'producto encontrado' : 'productos encontrados',
-                filteredProducts.length === 1 ? 'product found' : 'products found',
-                '件商品'
+            <div className="flex items-center gap-3">
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => setWishlistOnly((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[36px] cursor-pointer transition-colors ${
+                    wishlistOnly ? 'bg-rose-500/20 border border-rose-400/50 text-rose-200' : 'aurora-btn-secondary text-slate-300'
+                  }`}
+                >
+                  <Heart className={`w-3.5 h-3.5 ${wishlistOnly || storeWishlistProductIds.size > 0 ? 'text-rose-400 fill-rose-400' : ''}`} />
+                  <span className="tabular-nums">
+                    {tr('Favoritos', 'Wishlist', '收藏')} ({storeWishlistProductIds.size})
+                  </span>
+                </button>
               )}
+              <div className="text-xs font-mono text-slate-400 tabular-nums">
+                {filteredProducts.length}{' '}
+                {tr(
+                  filteredProducts.length === 1 ? 'producto encontrado' : 'productos encontrados',
+                  filteredProducts.length === 1 ? 'product found' : 'products found',
+                  '件商品'
+                )}
+              </div>
             </div>
           </div>
 
@@ -1691,23 +1898,48 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                         </div>
                       </>
                     )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openProductQuickView();
-                      }}
-                      className="absolute top-2.5 right-2.5 w-8 h-8 rounded-xl bg-[#0B0F1E]/85 backdrop-blur-md border border-[#22D3EE]/25 hover:border-[#22D3EE]/60 text-slate-200 hover:text-[#22D3EE] flex items-center justify-center transition-colors cursor-pointer"
-                      title={tr('Vista rápida y tallas', 'Quick view & sizes', '快速查看与尺码')}
-                      aria-label={tr('Vista rápida y tallas', 'Quick view & sizes', '快速查看与尺码')}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleWishlist(product);
+                        }}
+                        className={`w-8 h-8 rounded-xl bg-[#0B0F1E]/85 backdrop-blur-md border flex items-center justify-center transition-colors cursor-pointer ${
+                          storeWishlistProductIds.has(product.id)
+                            ? 'border-rose-400/60 text-rose-400'
+                            : 'border-[#22D3EE]/25 hover:border-rose-400/60 text-slate-200 hover:text-rose-400'
+                        }`}
+                        title={tr('Guardar en favoritos', 'Save to wishlist', '加入收藏')}
+                        aria-label={tr('Guardar en favoritos', 'Save to wishlist', '加入收藏')}
+                      >
+                        <Heart className={`w-3.5 h-3.5 ${storeWishlistProductIds.has(product.id) ? 'fill-rose-400' : ''}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openProductQuickView();
+                        }}
+                        className="w-8 h-8 rounded-xl bg-[#0B0F1E]/85 backdrop-blur-md border border-[#22D3EE]/25 hover:border-[#22D3EE]/60 text-slate-200 hover:text-[#22D3EE] flex items-center justify-center transition-colors cursor-pointer"
+                        title={tr('Vista rápida y tallas', 'Quick view & sizes', '快速查看与尺码')}
+                        aria-label={tr('Vista rápida y tallas', 'Quick view & sizes', '快速查看与尺码')}
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
                     <div className="space-y-1.5">
-                      {renderStars(product.rating)}
+                      <div className="flex items-center justify-between gap-2">
+                        {renderStars(productReviewStatsMap[product.id]?.avg ?? product.rating)}
+                        {productReviewStatsMap[product.id]?.count ? (
+                          <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                            ({productReviewStatsMap[product.id].count})
+                          </span>
+                        ) : null}
+                      </div>
                       <h3
                         onClick={openProductQuickView}
                         className="text-sm font-bold text-[#F1F5F9] group-hover:text-[#22D3EE] transition-colors line-clamp-2 font-display cursor-pointer"
@@ -1763,22 +1995,53 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                     )}
 
                     <div className="pt-2 border-t border-white/[0.08] space-y-2.5">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="text-lg font-extrabold text-[#22D3EE] font-mono tabular-nums">
-                            ${product.priceUSD.toFixed(2)}
-                          </span>
-                          <span className="block text-[11px] text-slate-400 font-mono tabular-nums">
-                            {(product.priceUSD * exchangeRate).toLocaleString('es-VE', {
-                              minimumFractionDigits: 2,
-                            })}{' '}
-                            Bs.
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
-                          {t.common.stock}: {product.stock} {translateUnitLabel(product.unit || 'und', lang, product.stock !== 1)}
-                        </span>
-                      </div>
+                      {(() => {
+                        const eff = getEffectiveStoreProductPrice(product, 1);
+                        const isFlash = eff.pricingMode === 'flash_offer';
+                        const hasWholesale = Boolean(product.wholesaleMinQty && product.wholesalePriceUSD);
+                        return (
+                          <div className="space-y-1">
+                            {(isFlash || hasWholesale) && (
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                                {isFlash && (
+                                  <span className="text-amber-300 font-bold inline-flex items-center gap-0.5">
+                                    <Flame className="w-3 h-3" />
+                                    {tr(`Oferta -${eff.savingsPct}%`, `Flash -${eff.savingsPct}%`, `特惠 -${eff.savingsPct}%`)}
+                                  </span>
+                                )}
+                                {hasWholesale && (
+                                  <span className="text-violet-300">
+                                    {isFlash ? '· ' : ''}{tr(`Mayor ${product.wholesaleMinQty}+: $${Number(product.wholesalePriceUSD).toFixed(2)}`, `Bulk ${product.wholesaleMinQty}+: $${Number(product.wholesalePriceUSD).toFixed(2)}`, `${product.wholesaleMinQty}+件批发 $${Number(product.wholesalePriceUSD).toFixed(2)}`)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            <div className="flex items-baseline justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-baseline gap-1.5">
+                                  <span className="text-lg font-extrabold text-[#22D3EE] font-mono tabular-nums">
+                                    ${eff.unitPriceUSD.toFixed(2)}
+                                  </span>
+                                  {eff.unitPriceUSD < product.priceUSD && (
+                                    <span className="text-xs text-slate-500 line-through font-mono tabular-nums">
+                                      ${product.priceUSD.toFixed(2)}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="block text-[11px] text-slate-400 font-mono tabular-nums">
+                                  {(eff.unitPriceUSD * exchangeRate).toLocaleString('es-VE', {
+                                    minimumFractionDigits: 2,
+                                  })}{' '}
+                                  Bs.
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
+                                {t.common.stock}: {product.stock} {translateUnitLabel(product.unit || 'und', lang, product.stock !== 1)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <button
                         onClick={() => {
@@ -1819,7 +2082,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
             onClick={() => setQuickViewProduct(null)}
           >
             <div
-              className="w-full max-w-3xl aurora-glass-deep aurora-enter border border-[#22D3EE]/30 rounded-2xl overflow-hidden shadow-2xl my-auto"
+              className="w-full max-w-3xl aurora-glass-deep aurora-enter border border-[#22D3EE]/30 rounded-2xl overflow-hidden shadow-2xl my-auto max-h-[92dvh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="grid grid-cols-1 md:grid-cols-12">
@@ -1927,22 +2190,43 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                       {quickViewProduct.description}
                     </p>
 
-                    <div className="p-3.5 rounded-xl bg-[#0B0F1E]/75 border border-[#22D3EE]/20 flex flex-wrap items-baseline justify-between gap-3">
-                      <div>
-                        <span className="text-2xl font-extrabold text-[#22D3EE] font-mono tabular-nums">
-                          ${quickViewProduct.priceUSD.toFixed(2)} USD
-                        </span>
-                        <span className="block text-xs text-slate-400 font-mono tabular-nums">
-                          {(quickViewProduct.priceUSD * exchangeRate).toLocaleString('es-VE', {
-                            minimumFractionDigits: 2,
-                          })}{' '}
-                          Bs. BCV
-                        </span>
-                      </div>
-                      <div className="text-right text-xs font-mono text-slate-300 tabular-nums">
-                        {t.common.stock}: {quickViewProduct.stock} {translateUnitLabel(quickViewProduct.unit || 'und', lang, quickViewProduct.stock !== 1)}
-                      </div>
-                    </div>
+                    {(() => {
+                      const qvEff = getEffectiveStoreProductPrice(quickViewProduct, 1);
+                      return (
+                        <div className="p-3.5 rounded-xl bg-[#0B0F1E]/75 border border-[#22D3EE]/20 flex flex-wrap items-baseline justify-between gap-3">
+                          <div>
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-2xl font-extrabold text-[#22D3EE] font-mono tabular-nums">
+                                ${qvEff.unitPriceUSD.toFixed(2)} USD
+                              </span>
+                              {qvEff.unitPriceUSD < quickViewProduct.priceUSD && (
+                                <span className="text-sm text-slate-500 line-through font-mono tabular-nums">
+                                  ${quickViewProduct.priceUSD.toFixed(2)}
+                                </span>
+                              )}
+                            </div>
+                            <span className="block text-xs text-slate-400 font-mono tabular-nums">
+                              {(qvEff.unitPriceUSD * exchangeRate).toLocaleString('es-VE', {
+                                minimumFractionDigits: 2,
+                              })}{' '}
+                              Bs. BCV
+                            </span>
+                            {quickViewProduct.wholesaleMinQty && quickViewProduct.wholesalePriceUSD ? (
+                              <span className="block text-[11px] text-violet-300 font-mono mt-0.5">
+                                {tr(
+                                  `Precio mayorista (${quickViewProduct.wholesaleMinQty}+ und.): $${Number(quickViewProduct.wholesalePriceUSD).toFixed(2)} c/u`,
+                                  `Wholesale (${quickViewProduct.wholesaleMinQty}+ units): $${Number(quickViewProduct.wholesalePriceUSD).toFixed(2)} ea`,
+                                  `批发价 (${quickViewProduct.wholesaleMinQty}+件): $${Number(quickViewProduct.wholesalePriceUSD).toFixed(2)}/件`
+                                )}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-right text-xs font-mono text-slate-300 tabular-nums">
+                            {t.common.stock}: {quickViewProduct.stock} {translateUnitLabel(quickViewProduct.unit || 'und', lang, quickViewProduct.stock !== 1)}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {(() => {
                       const qSizes = normalizeSizeList(quickViewProduct.availableSizes);
@@ -1996,6 +2280,76 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                         </p>
                       </div>
                     )}
+
+                    {/* Verified Product Reviews */}
+                    <div className="p-3.5 rounded-xl bg-[#0B0F1E]/70 border border-white/10 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                          <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                          <span>
+                            {tr('Reseñas de compradores', 'Customer reviews', '买家评价')} ({productReviewStatsMap[quickViewProduct.id]?.count || 0})
+                          </span>
+                        </span>
+                        {productReviewStatsMap[quickViewProduct.id]?.count ? (
+                          <span className="text-xs font-mono text-amber-300 tabular-nums">
+                            {productReviewStatsMap[quickViewProduct.id].avg} / 5.0
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {(productReviewStatsMap[quickViewProduct.id]?.list || []).length > 0 && (
+                        <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
+                          {(productReviewStatsMap[quickViewProduct.id]?.list || []).slice(0, 8).map((rev) => (
+                            <div key={rev.id} className="text-xs bg-white/[0.03] border border-white/[0.06] rounded-lg p-2 space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-slate-200">{rev.reviewerName}</span>
+                                <span className="text-amber-400 font-mono text-[11px]">{'★'.repeat(rev.rating)}</span>
+                              </div>
+                              <p className="text-slate-300">{rev.comment}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <form onSubmit={handleSubmitProductReview} className="space-y-2 pt-2 border-t border-white/[0.07]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-400">{tr('Tu calificación:', 'Your rating:', '您的评分:')}</span>
+                          <div className="flex items-center gap-1">
+                            {[1, 2, 3, 4, 5].map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => setReviewRating(st)}
+                                className="p-0.5 cursor-pointer"
+                                aria-label={`${st} estrellas`}
+                              >
+                                <Star className={`w-4 h-4 ${st <= reviewRating ? 'text-amber-400 fill-amber-400' : 'text-slate-600'}`} />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={reviewComment}
+                            onChange={(e) => setReviewComment(e.target.value)}
+                            placeholder={tr('Escribe tu opinión sobre este producto...', 'Write a review...', '写下您的评价...')}
+                            className="aurora-input flex-1 px-3 py-1.5 rounded-lg text-xs"
+                          />
+                          <button
+                            type="submit"
+                            disabled={isSavingReview || reviewComment.trim().length < 2}
+                            className="aurora-btn-secondary px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 disabled:opacity-45 cursor-pointer shrink-0"
+                          >
+                            <Send className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>{tr('Publicar', 'Post', '发布')}</span>
+                          </button>
+                        </div>
+                        {reviewFeedback && (
+                          <div className="text-[11px] text-cyan-300">{reviewFeedback}</div>
+                        )}
+                      </form>
+                    </div>
                   </div>
 
                   <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
@@ -2101,10 +2455,22 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                                 {tr('Talla:', 'Size:', '尺码:')} {translateSizeTokenLabel(item.selectedSize, lang)}
                               </div>
                             ) : null}
-                            <div className="text-[11px] text-cyan-300 font-mono tabular-nums">
-                              ${item.product.priceUSD.toFixed(2)} {t.marketplace.eachUnit} · {t.common.subtotal}: $
-                              {(item.product.priceUSD * item.quantity).toFixed(2)}
-                            </div>
+                            {(() => {
+                              const lineEff = getEffectiveStoreProductPrice(item.product, item.quantity);
+                              const modeTag =
+                                lineEff.pricingMode === 'flash_offer'
+                                  ? tr('Oferta', 'Flash', '特惠')
+                                  : lineEff.pricingMode === 'wholesale'
+                                    ? tr('Mayor', 'Bulk', '批发')
+                                    : null;
+                              return (
+                                <div className="text-[11px] text-cyan-300 font-mono tabular-nums">
+                                  ${lineEff.unitPriceUSD.toFixed(2)} {t.marketplace.eachUnit}
+                                  {modeTag ? ` (${modeTag})` : ''} · {t.common.subtotal}: $
+                                  {(lineEff.unitPriceUSD * item.quantity).toFixed(2)}
+                                </div>
+                              );
+                            })()}
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
@@ -2427,8 +2793,8 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                     </div>
 
                     {shippingType !== 'Retiro en Tienda' && (
-                      <div>
-                        <label className="text-[11px] text-slate-400 block mb-1">
+                      <div className="space-y-2">
+                        <label className="text-[11px] text-slate-400 block">
                           {shippingType === 'Envío Nacional'
                             ? `${t.marketplace.deliveryDetailNational} (${selectedStore.nationalCouriers || 'MRW, Zoom, Tealca'})`
                             : `${t.marketplace.deliveryDetailLocal} (${translateDeliveryZoneLabel(selectedStore.localDeliveryZone || 'Local', lang)})`}
@@ -2440,8 +2806,85 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                           placeholder={t.marketplace.deliveryDetailPlaceholder}
                           className="aurora-input w-full px-3 py-2 rounded-xl text-sm sm:text-xs"
                         />
+                        {shippingType === 'Envío Nacional' && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <select
+                              value={selectedCourier}
+                              onChange={(e) =>
+                                setSelectedCourier(e.target.value as StoreApiIntegration['defaultCourier'])
+                              }
+                              className="aurora-input px-2.5 py-1.5 rounded-lg text-xs"
+                            >
+                              {(['MRW', 'Zoom', 'Tealca', 'Domesa'] as const).map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={isQuotingCourier}
+                              onClick={handleRequestCourierQuote}
+                              className="aurora-btn-secondary px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Truck className="w-3.5 h-3.5 text-cyan-400" />
+                              <span>{isQuotingCourier ? tr('Cotizando...', 'Quoting...', '报价中...') : tr('Cotizar Envío', 'Quote Shipping', '估算运费')}</span>
+                            </button>
+                            {courierQuote && (
+                              <span className="text-[11px] font-mono text-emerald-300">
+                                {courierQuote.courier}: ${courierQuote.totalUSD.toFixed(2)} ({courierQuote.estimatedDays})
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
+
+                    {/* Promo Coupon Redemption */}
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] text-slate-400 block">
+                        {tr('Cupón promocional (Opcional)', 'Promo coupon (Optional)', '优惠码（可选）')}
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={promoCodeInput}
+                          onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
+                          placeholder="BIENVENIDA10"
+                          className="aurora-input flex-1 px-3 py-2 rounded-xl text-xs font-mono uppercase"
+                        />
+                        {appliedCoupon ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAppliedCoupon(null);
+                              setPromoCodeInput('');
+                              setPromoError(null);
+                            }}
+                            className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-200 text-xs font-bold cursor-pointer"
+                          >
+                            {tr('Quitar', 'Remove', '移除')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isValidatingPromo || promoCodeInput.trim().length < 4}
+                            onClick={handleApplyPromoCoupon}
+                            className="aurora-btn-secondary px-3 py-2 rounded-xl text-xs font-bold disabled:opacity-45 cursor-pointer"
+                          >
+                            {isValidatingPromo ? '...' : tr('Aplicar', 'Apply', '应用')}
+                          </button>
+                        )}
+                      </div>
+                      {promoError && (
+                        <div className="text-[11px] text-rose-300">{promoError}</div>
+                      )}
+                      {appliedCoupon && (
+                        <div className="text-[11px] text-emerald-300 font-mono">
+                          ✓ {appliedCoupon.coupon.code}: -${promoDiscountUSD.toFixed(2)} USD
+                        </div>
+                      )}
+                    </div>
 
                     {/* Totals Summary */}
                     <div className="aurora-card rounded-2xl p-3.5 space-y-1.5 text-xs">
@@ -2449,6 +2892,12 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                         <span>{t.marketplace.itemsSummaryLabel} ({cartItemCount}):</span>
                         <span className="font-mono tabular-nums">${cartSubtotalUSD.toFixed(2)} USD</span>
                       </div>
+                      {promoDiscountUSD > 0 && (
+                        <div className="flex justify-between text-emerald-300">
+                          <span>{tr('Descuento Cupón', 'Coupon Discount', '优惠折扣')} ({appliedCoupon?.coupon.code}):</span>
+                          <span className="font-mono tabular-nums">-${promoDiscountUSD.toFixed(2)} USD</span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-slate-400">
                         <span>{t.marketplace.shippingCostLabel} ({getShippingTypeLabel(shippingType)}):</span>
                         <span className="font-mono tabular-nums">${shippingFeeUSD.toFixed(2)} USD</span>

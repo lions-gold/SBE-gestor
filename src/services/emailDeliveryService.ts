@@ -4,8 +4,15 @@ import { getFreshFirebaseIdToken } from './authService';
 import { readManualOfflineFlag } from '../hooks/usePWAInstall';
 import { Product, Sale, StockAlertEmailLog, StoreEmailConfig } from '../types';
 import { playAlertNotificationSound, triggerMobileVibration } from '../utils/alertNotifications';
+import {
+  getMemoryOnlySecret,
+  openBrowserSecret,
+  sealBrowserSecret,
+  setMemoryOnlySecret,
+} from '../utils/clientCryptoVault';
 
 const CONFIG_PREFIX = 'smith_store_email_cfg_v1:';
+const SECRET_PREFIX = 'smith_store_email_sec_v1:';
 const LOGS_PREFIX = 'smith_store_email_logs_v1:';
 
 export function getDefaultStoreEmailConfig(
@@ -46,14 +53,38 @@ export function getLocalStoreEmailConfig(
   if (typeof window === 'undefined' || !storeId) return base;
   try {
     const raw = localStorage.getItem(`${CONFIG_PREFIX}${storeId}`);
-    if (!raw) return base;
-    const parsed = JSON.parse(raw) as Partial<StoreEmailConfig>;
+    const secretKey = `${SECRET_PREFIX}${storeId}`;
+    let parsed: Partial<StoreEmailConfig> = {};
+    if (raw) {
+      parsed = JSON.parse(raw) as Partial<StoreEmailConfig>;
+      // Migrate any legacy plaintext secrets from localStorage into encrypted browser vault
+      if (parsed.resendApiKey || parsed.smtpPass) {
+        const legacySecrets = {
+          resendApiKey: parsed.resendApiKey || '',
+          smtpPass: parsed.smtpPass || '',
+        };
+        setMemoryOnlySecret(storeId, secretKey, legacySecrets);
+        void sealBrowserSecret(secretKey, storeId, legacySecrets);
+        const scrubbed: Partial<StoreEmailConfig> = {
+          ...parsed,
+          resendApiKey: '',
+          smtpPass: '',
+        };
+        localStorage.setItem(`${CONFIG_PREFIX}${storeId}`, JSON.stringify(scrubbed));
+      }
+    }
+    const memSecrets = getMemoryOnlySecret<{ resendApiKey?: string; smtpPass?: string }>(
+      storeId,
+      secretKey
+    );
     return {
       ...base,
       ...parsed,
       storeId,
       ownerUid: parsed.ownerUid || ownerUid,
       recipientEmail: parsed.recipientEmail || fallbackEmail,
+      resendApiKey: memSecrets?.resendApiKey || '',
+      smtpPass: memSecrets?.smtpPass || '',
     };
   } catch {
     return base;
@@ -63,8 +94,19 @@ export function getLocalStoreEmailConfig(
 export function saveLocalStoreEmailConfig(config: StoreEmailConfig): void {
   if (typeof window === 'undefined' || !config.storeId) return;
   try {
+    const secretKey = `${SECRET_PREFIX}${config.storeId}`;
+    const secretPayload = {
+      resendApiKey: config.resendApiKey || '',
+      smtpPass: config.smtpPass || '',
+    };
+    setMemoryOnlySecret(config.storeId, secretKey, secretPayload);
+    void sealBrowserSecret(secretKey, config.storeId, secretPayload);
+
+    // Persist only non-secret preferences to localStorage (never plaintext credentials)
     const cleanForLocal: StoreEmailConfig = {
       ...config,
+      resendApiKey: '',
+      smtpPass: '',
       updatedAt: new Date().toISOString(),
     };
     localStorage.setItem(`${CONFIG_PREFIX}${config.storeId}`, JSON.stringify(cleanForLocal));
@@ -73,12 +115,28 @@ export function saveLocalStoreEmailConfig(config: StoreEmailConfig): void {
   }
 }
 
+async function hydrateSecretsFromVault(config: StoreEmailConfig): Promise<StoreEmailConfig> {
+  if (!config.storeId || (config.resendApiKey && config.smtpPass)) return config;
+  const vaulted = await openBrowserSecret<{ resendApiKey?: string; smtpPass?: string }>(
+    `${SECRET_PREFIX}${config.storeId}`,
+    config.storeId
+  );
+  if (!vaulted) return config;
+  return {
+    ...config,
+    resendApiKey: config.resendApiKey || vaulted.resendApiKey || '',
+    smtpPass: config.smtpPass || vaulted.smtpPass || '',
+  };
+}
+
 export async function fetchStoreEmailConfigFromCloud(
   storeId: string,
   ownerUid: string,
   fallbackEmail = ''
 ): Promise<StoreEmailConfig> {
-  const local = getLocalStoreEmailConfig(storeId, ownerUid, fallbackEmail);
+  const local = await hydrateSecretsFromVault(
+    getLocalStoreEmailConfig(storeId, ownerUid, fallbackEmail)
+  );
   if (!storeId || !ownerUid) return local;
   if (readManualOfflineFlag() || (typeof navigator !== 'undefined' && !navigator.onLine)) return local;
 
@@ -363,6 +421,8 @@ export async function dispatchStoreEmail(params: DispatchStoreEmailParams): Prom
       }
     : salesSummary;
 
+  const effectiveConfig = await hydrateSecretsFromVault(config);
+
   const requestBody = JSON.stringify({
     action,
     storeId,
@@ -371,17 +431,17 @@ export async function dispatchStoreEmail(params: DispatchStoreEmailParams): Prom
     testRecipientEmail: action === 'test' ? effectiveRecipientEmail : undefined,
     triggerEvent,
     config: {
-      provider: config.provider,
-      recipientEmail: config.recipientEmail,
-      secondaryEmail: config.secondaryEmail,
-      fromName: config.fromName,
-      fromEmail: config.fromEmail,
-      resendApiKey: config.resendApiKey,
-      smtpHost: config.smtpHost,
-      smtpPort: config.smtpPort,
-      smtpSecure: config.smtpSecure,
-      smtpUser: config.smtpUser,
-      smtpPass: config.smtpPass,
+      provider: effectiveConfig.provider,
+      recipientEmail: effectiveConfig.recipientEmail,
+      secondaryEmail: effectiveConfig.secondaryEmail,
+      fromName: effectiveConfig.fromName,
+      fromEmail: effectiveConfig.fromEmail,
+      resendApiKey: effectiveConfig.resendApiKey,
+      smtpHost: effectiveConfig.smtpHost,
+      smtpPort: effectiveConfig.smtpPort,
+      smtpSecure: effectiveConfig.smtpSecure,
+      smtpUser: effectiveConfig.smtpUser,
+      smtpPass: effectiveConfig.smtpPass,
     },
     products: products.map((p) => ({
       id: p.id,

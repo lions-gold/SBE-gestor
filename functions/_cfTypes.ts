@@ -28,7 +28,9 @@ export function syncCloudflareEnvToProcess(env: Record<string, unknown> | undefi
   }
 }
 
-export function withCloudflareSecurityHeaders(response: Response): Response {
+import { HARDENED_CSP_POLICY } from '../lib/securityShieldServer';
+
+export function withCloudflareSecurityHeaders(response: Response, noIndex = false): Response {
   const headers = new Headers(response.headers);
   if (!headers.has('Strict-Transport-Security')) {
     headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
@@ -41,6 +43,24 @@ export function withCloudflareSecurityHeaders(response: Response): Response {
   }
   if (!headers.has('Cross-Origin-Opener-Policy')) {
     headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  }
+  if (!headers.has('Cross-Origin-Resource-Policy')) {
+    headers.set('Cross-Origin-Resource-Policy', 'same-site');
+  }
+  if (!headers.has('Referrer-Policy')) {
+    headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  }
+  if (!headers.has('Permissions-Policy')) {
+    headers.set('Permissions-Policy', 'geolocation=(), microphone=(), payment=(), usb=(), camera=(self)');
+  }
+  if (!headers.has('X-Permitted-Cross-Domain-Policies')) {
+    headers.set('X-Permitted-Cross-Domain-Policies', 'none');
+  }
+  if (!headers.has('Content-Security-Policy')) {
+    headers.set('Content-Security-Policy', HARDENED_CSP_POLICY);
+  }
+  if (noIndex && !headers.has('X-Robots-Tag')) {
+    headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
   }
   return new Response(response.body, {
     status: response.status,

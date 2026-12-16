@@ -363,6 +363,9 @@ export interface PlatformBillingSettings {
   supportWhatsapp: string;
   warehousePosEnabled?: boolean;
   referralRewardUSD?: number;
+  starterPriceUSD?: number;
+  proPriceUSD?: number;
+  enterprisePriceUSD?: number;
   updatedAt?: unknown;
 }
 
@@ -375,6 +378,8 @@ export interface StoreSocialLinks {
   telegram?: string;
   website?: string;
 }
+
+export type StorePlanTier = 'starter' | 'pro' | 'enterprise';
 
 export interface StoreTenant {
   id: string;
@@ -393,6 +398,14 @@ export interface StoreTenant {
   socialLinks?: StoreSocialLinks;
   status: StoreStatus;
   subscriptionPriceUSD: number;
+  planTier?: StorePlanTier;
+  billingCycle?: 'monthly' | 'annual';
+  subscriptionExpiresAt?: string;
+  autoRenewEnabled?: boolean;
+  customDomain?: string;
+  customDomainVerified?: boolean;
+  customDomainVerificationToken?: string;
+  customDomainCheckedAt?: string;
   nationalShippingEnabled: boolean;
   nationalCouriers?: string;
   localDeliveryEnabled: boolean;
@@ -528,6 +541,12 @@ export interface StoreProduct {
   description: string;
   priceUSD: number;
   costUSD?: number;
+  flashOfferPriceUSD?: number;
+  flashOfferEndsAt?: string;
+  wholesaleMinQty?: number;
+  wholesalePriceUSD?: number;
+  branchId?: string;
+  branchName?: string;
   rating: number;
   reviewCount?: number;
   imageUrl?: string;
@@ -587,6 +606,8 @@ export interface StoreOrder {
   dispatchedAt?: string;
   shippingFeeUSD: number;
   paymentMethod: string;
+  promoCouponCode?: string;
+  promoDiscountUSD?: number;
   subtotalUSD: number;
   totalUSD: number;
   totalBs: number;
@@ -913,5 +934,166 @@ export interface PlatformGuideVideo {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+// -----------------------------------------------------------------------------
+// Enterprise Multi-SaaS Extensions: Team RBAC, Branches, Promos, Reviews, Webhooks
+// -----------------------------------------------------------------------------
+
+export type StoreTeamRole = 'owner' | 'manager' | 'cashier' | 'warehouse' | 'accountant';
+export type StoreTeamStatus = 'invited' | 'active' | 'revoked';
+
+export interface StoreTeamMember {
+  id: string; // matches uid or pending invite key under /stores/{storeId}/members/{memberUid}
+  storeId: string;
+  storeOwnerUid: string;
+  uid: string;
+  email: string;
+  displayName: string;
+  role: StoreTeamRole;
+  status: StoreTeamStatus;
+  invitedByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TeamMembershipLookup {
+  id: string; // `${storeId}_${normalizedEmailOrUid}`
+  storeId: string;
+  storeName: string;
+  storeOwnerUid: string;
+  memberUid: string;
+  memberEmail: string;
+  displayName: string;
+  role: StoreTeamRole;
+  status: StoreTeamStatus;
+  invitedByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StoreBranch {
+  id: string;
+  storeId: string;
+  ownerUid: string;
+  name: string;
+  code: string;
+  address: string;
+  phone?: string;
+  managerName?: string;
+  isMain: boolean;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type BranchTransferStatus = 'pending' | 'in_transit' | 'completed' | 'cancelled';
+
+export interface BranchStockTransfer {
+  id: string;
+  storeId: string;
+  ownerUid: string;
+  fromBranchId: string;
+  fromBranchName: string;
+  toBranchId: string;
+  toBranchName: string;
+  productId: string;
+  productName: string;
+  sku?: string;
+  quantity: number;
+  notes?: string;
+  status: BranchTransferStatus;
+  createdByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StorePromoCoupon {
+  id: string;
+  storeId: string;
+  ownerUid: string;
+  code: string;
+  title: string;
+  discountType: 'percent' | 'fixed_usd';
+  discountValue: number;
+  minOrderUSD: number;
+  maxUses: number;
+  usedCount: number;
+  expiresAt?: string;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StoreProductReview {
+  id: string;
+  storeId: string;
+  productId: string;
+  productName: string;
+  reviewerUid: string;
+  reviewerName: string;
+  rating: number;
+  comment: string;
+  verifiedPurchase: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UserWishlistItem {
+  id: string; // `${userUid}_${storeId}_${productId}`
+  userUid: string;
+  storeId: string;
+  storeName: string;
+  productId: string;
+  productName: string;
+  priceUSD: number;
+  imageUrl?: string;
+  createdAt?: unknown;
+}
+
+export type StoreWebhookEvent =
+  | 'order.created'
+  | 'order.updated'
+  | 'stock.low'
+  | 'closing.completed';
+
+export interface StoreWebhookEndpoint {
+  id: string;
+  storeId: string;
+  ownerUid: string;
+  name: string;
+  targetUrl: string;
+  events: StoreWebhookEvent[];
+  secretPrefix: string;
+  isActive: boolean;
+  lastDeliveryStatus?: string;
+  lastDeliveredAt?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StoreApiIntegration {
+  storeId: string;
+  ownerUid: string;
+  publicKeyPrefix?: string;
+  apiKeyHash?: string;
+  whatsappBusinessEnabled: boolean;
+  whatsappPhoneNumberId?: string;
+  defaultCourier: 'MRW' | 'Zoom' | 'Tealca' | 'Domesa' | 'Delivery Local';
+  updatedAt?: unknown;
+}
+
+export interface PlanTierDefinition {
+  tier: StorePlanTier;
+  labelEs: string;
+  labelEn: string;
+  labelZh: string;
+  monthlyPriceUSD: number;
+  maxProducts: number;
+  maxBranches: number;
+  maxTeamMembers: number;
+  customDomainAllowed: boolean;
+  webhooksAllowed: boolean;
+}
+
 
 

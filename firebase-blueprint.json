@@ -27,6 +27,9 @@
         "supportWhatsapp": { "type": "string", "maxLength": 40 },
         "warehousePosEnabled": { "type": "boolean" },
         "referralRewardUSD": { "type": "number" },
+        "starterPriceUSD": { "type": "number" },
+        "proPriceUSD": { "type": "number" },
+        "enterprisePriceUSD": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -189,6 +192,14 @@
         },
         "status": { "type": "string", "enum": ["pending", "active", "suspended"] },
         "subscriptionPriceUSD": { "type": "number" },
+        "planTier": { "type": "string", "enum": ["starter", "pro", "enterprise"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "subscriptionExpiresAt": { "type": "string", "maxLength": 40 },
+        "autoRenewEnabled": { "type": "boolean" },
+        "customDomain": { "type": "string", "maxLength": 160 },
+        "customDomainVerified": { "type": "boolean" },
+        "customDomainVerificationToken": { "type": "string", "maxLength": 80 },
+        "customDomainCheckedAt": { "type": "string", "maxLength": 40 },
         "nationalShippingEnabled": { "type": "boolean" },
         "nationalCouriers": { "type": "string", "maxLength": 200 },
         "localDeliveryEnabled": { "type": "boolean" },
@@ -333,6 +344,12 @@
         "description": { "type": "string", "maxLength": 1000 },
         "priceUSD": { "type": "number" },
         "costUSD": { "type": "number" },
+        "flashOfferPriceUSD": { "type": "number" },
+        "flashOfferEndsAt": { "type": "string", "maxLength": 40 },
+        "wholesaleMinQty": { "type": "number" },
+        "wholesalePriceUSD": { "type": "number" },
+        "branchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "maxLength": 100 },
         "rating": { "type": "number" },
         "reviewCount": { "type": "number" },
         "imageUrl": { "type": "string", "maxLength": 150000 },
@@ -387,6 +404,8 @@
         "dispatchedAt": { "type": "string", "maxLength": 40 },
         "shippingFeeUSD": { "type": "number" },
         "paymentMethod": { "type": "string", "maxLength": 60 },
+        "promoCouponCode": { "type": "string", "maxLength": 40 },
+        "promoDiscountUSD": { "type": "number" },
         "subtotalUSD": { "type": "number" },
         "totalUSD": { "type": "number" },
         "totalBs": { "type": "number" },
@@ -997,6 +1016,183 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StoreTeamMember": {
+      "title": "StoreTeamMember",
+      "description": "Authorized team member with role-based access control under a store tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeOwnerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["owner", "manager", "cashier", "warehouse", "accountant"] },
+        "status": { "type": "string", "enum": ["invited", "active", "revoked"] },
+        "invitedByEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "storeOwnerUid", "uid", "email", "displayName", "role", "status", "invitedByEmail", "createdAt", "updatedAt"]
+    },
+    "TeamMembershipLookup": {
+      "title": "TeamMembershipLookup",
+      "description": "Top-level directory mapping verified employee emails and UIDs to assigned store tenants and roles.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "storeOwnerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["owner", "manager", "cashier", "warehouse", "accountant"] },
+        "status": { "type": "string", "enum": ["invited", "active", "revoked"] },
+        "invitedByEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "storeName", "storeOwnerUid", "memberUid", "memberEmail", "displayName", "role", "status", "invitedByEmail", "createdAt", "updatedAt"]
+    },
+    "StoreBranch": {
+      "title": "StoreBranch",
+      "description": "Physical branch or warehouse location belonging to a StoreTenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "address": { "type": "string", "minLength": 2, "maxLength": 220 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "managerName": { "type": "string", "maxLength": 100 },
+        "isMain": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "ownerUid", "name", "code", "address", "isMain", "isActive", "createdAt", "updatedAt"]
+    },
+    "BranchStockTransfer": {
+      "title": "BranchStockTransfer",
+      "description": "Inter-branch stock transfer log between store locations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromBranchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromBranchName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "toBranchId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toBranchName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "sku": { "type": "string", "maxLength": 60 },
+        "quantity": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["pending", "in_transit", "completed", "cancelled"] },
+        "createdByEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "ownerUid", "fromBranchId", "fromBranchName", "toBranchId", "toBranchName", "productId", "productName", "quantity", "status", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "StorePromoCoupon": {
+      "title": "StorePromoCoupon",
+      "description": "Buyer-facing promotional coupon code configured by a store owner for cart discounts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "discountType": { "type": "string", "enum": ["percent", "fixed_usd"] },
+        "discountValue": { "type": "number" },
+        "minOrderUSD": { "type": "number" },
+        "maxUses": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "ownerUid", "code", "title", "discountType", "discountValue", "minOrderUSD", "maxUses", "usedCount", "isActive", "createdAt", "updatedAt"]
+    },
+    "StoreProductReview": {
+      "title": "StoreProductReview",
+      "description": "Customer rating and review for a store product.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "reviewerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 2, "maxLength": 800 },
+        "verifiedPurchase": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "productId", "productName", "reviewerUid", "reviewerName", "rating", "comment", "verifiedPurchase", "createdAt", "updatedAt"]
+    },
+    "UserWishlistItem": {
+      "title": "UserWishlistItem",
+      "description": "Private buyer saved product wishlist entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "productId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "priceUSD": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 150000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userUid", "storeId", "storeName", "productId", "productName", "priceUSD", "createdAt"]
+    },
+    "StoreWebhookEndpoint": {
+      "title": "StoreWebhookEndpoint",
+      "description": "Store-owned external HTTPS webhook subscription configuration with signed deliveries.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "targetUrl": { "type": "string", "minLength": 10, "maxLength": 300 },
+        "events": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 40 } },
+        "secretPrefix": { "type": "string", "maxLength": 24 },
+        "isActive": { "type": "boolean" },
+        "lastDeliveryStatus": { "type": "string", "maxLength": 120 },
+        "lastDeliveredAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "storeId", "ownerUid", "name", "targetUrl", "events", "secretPrefix", "isActive", "createdAt", "updatedAt"]
+    },
+    "StoreApiIntegration": {
+      "title": "StoreApiIntegration",
+      "description": "Private store API key hash, WhatsApp Business API toggle, and preferred courier settings.",
+      "type": "object",
+      "properties": {
+        "storeId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "publicKeyPrefix": { "type": "string", "maxLength": 32 },
+        "apiKeyHash": { "type": "string", "maxLength": 128 },
+        "whatsappBusinessEnabled": { "type": "boolean" },
+        "whatsappPhoneNumberId": { "type": "string", "maxLength": 64 },
+        "defaultCourier": { "type": "string", "enum": ["MRW", "Zoom", "Tealca", "Domesa", "Delivery Local"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeId", "ownerUid", "whatsappBusinessEnabled", "defaultCourier", "updatedAt"]
     }
   },
   "firestore": {
@@ -1131,6 +1327,42 @@
     "/platformGuideVideos/{videoId}": {
       "schema": { "$ref": "#/entities/PlatformGuideVideo" },
       "description": "Admin-managed YouTube tutorial video guides for platform users."
+    },
+    "/teamMemberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/TeamMembershipLookup" },
+      "description": "Top-level role membership directory for store employees and co-managers."
+    },
+    "/userWishlists/{itemId}": {
+      "schema": { "$ref": "#/entities/UserWishlistItem" },
+      "description": "Per-user isolated product wishlist items."
+    },
+    "/stores/{storeId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/StoreTeamMember" },
+      "description": "Active RBAC team members scoped to a specific store tenant."
+    },
+    "/stores/{storeId}/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/StoreBranch" },
+      "description": "Physical store branches and warehouse locations per tenant."
+    },
+    "/stores/{storeId}/branchTransfers/{transferId}": {
+      "schema": { "$ref": "#/entities/BranchStockTransfer" },
+      "description": "Inter-branch merchandise transfer logs per tenant."
+    },
+    "/stores/{storeId}/promoCoupons/{couponId}": {
+      "schema": { "$ref": "#/entities/StorePromoCoupon" },
+      "description": "Buyer promotional discount coupons configured per store."
+    },
+    "/stores/{storeId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/StoreProductReview" },
+      "description": "Buyer product reviews and star ratings per store."
+    },
+    "/stores/{storeId}/webhooks/{webhookId}": {
+      "schema": { "$ref": "#/entities/StoreWebhookEndpoint" },
+      "description": "Store external HTTPS webhook subscriptions."
+    },
+    "/stores/{storeId}/private/apiCredentials": {
+      "schema": { "$ref": "#/entities/StoreApiIntegration" },
+      "description": "Private hashed API credentials, WhatsApp Business toggle, and courier preferences."
     }
   }
 }

@@ -1,17 +1,27 @@
 import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
+import { openEncryptedEnvelope, sealEncryptedEnvelope } from './cryptoVaultServer';
 
-let ephemeralHmacSecret: Buffer | null = null;
+const ANTIBOT_CONTEXT = 'smith:antibot:v1';
 
-function getHmacKey(): Buffer {
+export const HARDENED_CSP_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://apis.google.com https://*.firebaseapp.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https: wss:",
+  "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://www.youtube.com https://www.youtube-nocookie.com",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self' https://accounts.google.com",
+  'upgrade-insecure-requests',
+].join('; ');
+
+function getAntiBotSecret(): string | undefined {
   const configured = (process.env.ANTIBOT_HMAC_SECRET || process.env.AUTH_SECRET || '').trim();
-  if (configured.length >= 16) {
-    return crypto.createHash('sha256').update(configured).digest();
-  }
-  if (!ephemeralHmacSecret) {
-    ephemeralHmacSecret = crypto.randomBytes(32);
-  }
-  return ephemeralHmacSecret;
+  return configured.length >= 16 ? configured : undefined;
 }
 
 export function getClientIp(req: Request): string {
@@ -166,47 +176,45 @@ function safeDecode(input: string): string {
   }
 }
 
-export function applyAntiScanAndBotShield(
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void {
-  ensureCleanupTimer();
-  const reqPath = req.path || '/';
-  const rawUrl = req.originalUrl || req.url || '/';
+export interface EdgeSecurityCheckInput {
+  path: string;
+  rawUrl: string;
+  method: string;
+  ip: string;
+  userAgent: string;
+  origin?: string;
+  referer?: string;
+  hasBearerAuth?: boolean;
+  body?: unknown;
+}
+
+export interface EdgeSecurityCheckResult {
+  allowed: boolean;
+  status?: number;
+  error?: string;
+  retryAfterSeconds?: number;
+  rateLimit?: number;
+  rateRemaining?: number;
+  plainText?: boolean;
+}
+
+export function inspectEdgeRequestSecurity(input: EdgeSecurityCheckInput): EdgeSecurityCheckResult {
+  const reqPath = input.path || '/';
+  const rawUrl = input.rawUrl || reqPath;
   const decodedUrl = safeDecode(rawUrl);
-  const ip = getClientIp(req);
-  const ua = String(req.headers['user-agent'] || '').trim();
-
-  // Hardened HTTP Security & Privacy headers on every response
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader(
-    'Permissions-Policy',
-    'geolocation=(), microphone=(), payment=(), usb=(), camera=(self)'
-  );
-  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-  res.setHeader('X-DNS-Prefetch-Control', 'on');
-
-  // Keep API & Admin console completely hidden from search indexers
-  if (
-    reqPath.startsWith('/api/') ||
-    reqPath === '/admin' ||
-    reqPath.startsWith('/admin/') ||
-    reqPath === '/superadmin'
-  ) {
-    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
-  }
+  const ip = (input.ip || 'unknown').trim();
+  const ua = (input.userAgent || '').trim();
 
   // 1. Check active temporary jail for repeat internet scanners
   const strikeRec = scannerStrikes.get(ip);
   if (strikeRec && strikeRec.blockedUntil > Date.now()) {
     const retryAfter = Math.max(1, Math.ceil((strikeRec.blockedUntil - Date.now()) / 1000));
-    res.setHeader('Retry-After', String(retryAfter));
-    res.status(429).json({
-      ok: false,
+    return {
+      allowed: false,
+      status: 429,
+      retryAfterSeconds: retryAfter,
       error: 'Demasiadas solicitudes sospechosas. Acceso temporalmente restringido.',
-    });
-    return;
+    };
   }
 
   // 2. Allow legitimate Search Engine & Social Preview Bots cleanly after checking path hygiene
@@ -219,39 +227,43 @@ export function applyAntiScanAndBotShield(
   );
   if (isProbePath || isInjectionQuery) {
     const jailed = recordScannerStrike(ip);
-    if (jailed) {
-      res.setHeader('Retry-After', String(Math.ceil(PENALTY_WINDOW_MS / 1000)));
-    }
-    res.status(403).type('text/plain').send('Forbidden');
-    return;
+    return {
+      allowed: false,
+      status: 403,
+      plainText: true,
+      retryAfterSeconds: jailed ? Math.ceil(PENALTY_WINDOW_MS / 1000) : undefined,
+      error: 'Forbidden',
+    };
   }
 
   // 4. Block known offensive scanners & aggressive scrapers
   if (!isGoodBot && ua && MALICIOUS_SCANNER_UA_REGEX.test(ua)) {
     recordScannerStrike(ip);
-    res.status(403).type('text/plain').send('Forbidden');
-    return;
+    return {
+      allowed: false,
+      status: 403,
+      plainText: true,
+      error: 'Forbidden',
+    };
   }
 
   // 5. Block automated scripting tools / empty UAs from hitting state-changing API routes
   const isApiMutation =
     reqPath.startsWith('/api/') &&
-    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(input.method.toUpperCase());
 
   if (isApiMutation) {
-    const hasAuth = Boolean(req.headers.authorization && req.headers.authorization.startsWith('Bearer '));
-    const hasBrowserOrigin = Boolean(req.headers.origin || req.headers.referer);
-    if (!ua || (SCRIPTING_UA_REGEX.test(ua) && !hasAuth && !hasBrowserOrigin)) {
+    const hasBrowserOrigin = Boolean(input.origin || input.referer);
+    if (!ua || (SCRIPTING_UA_REGEX.test(ua) && !input.hasBearerAuth && !hasBrowserOrigin)) {
       recordScannerStrike(ip);
-      res.status(403).json({
-        ok: false,
+      return {
+        allowed: false,
+        status: 403,
         error: 'Solicitud automatizada bloqueada por protección anti-bot.',
-      });
-      return;
+      };
     }
 
-    // Check optional anti-bot honeypot fields inside JSON body if provided by automated bots
-    const body = req.body as Record<string, unknown> | undefined;
+    const body = input.body as Record<string, unknown> | undefined;
     if (
       body &&
       typeof body === 'object' &&
@@ -259,11 +271,11 @@ export function applyAntiScanAndBotShield(
         (typeof body.companyWebsite === 'string' && body.companyWebsite.trim().length > 0))
     ) {
       recordScannerStrike(ip);
-      res.status(403).json({
-        ok: false,
+      return {
+        allowed: false,
+        status: 403,
         error: 'Actividad automatizada detectada.',
-      });
-      return;
+      };
     }
   }
 
@@ -286,24 +298,97 @@ export function applyAntiScanAndBotShield(
     ) {
       bucketGroup = 'api_ai_notify';
       limit = 40;
-    } else if (reqPath.startsWith('/api/security/')) {
+    } else if (reqPath.startsWith('/api/security/') || reqPath.startsWith('/api/auth/')) {
       bucketGroup = 'api_security';
       limit = 30;
     }
 
     const rate = checkRateLimit(`${bucketGroup}:${ip}`, limit, windowMs);
-    res.setHeader('X-RateLimit-Limit', String(limit));
-    res.setHeader('X-RateLimit-Remaining', String(rate.remaining));
-
     if (!rate.allowed) {
-      res.setHeader('Retry-After', String(rate.retryAfterSec));
-      res.status(429).json({
-        ok: false,
-        error: 'Límite de solicitudes excedido. Intenta de nuevo en unos segundos.',
+      return {
+        allowed: false,
+        status: 429,
+        rateLimit: limit,
+        rateRemaining: 0,
         retryAfterSeconds: rate.retryAfterSec,
-      });
+        error: 'Límite de solicitudes excedido. Intenta de nuevo en unos segundos.',
+      };
+    }
+    return {
+      allowed: true,
+      rateLimit: limit,
+      rateRemaining: rate.remaining,
+    };
+  }
+
+  return { allowed: true };
+}
+
+export function applyAntiScanAndBotShield(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  ensureCleanupTimer();
+  const reqPath = req.path || '/';
+  const rawUrl = req.originalUrl || req.url || '/';
+  const ip = getClientIp(req);
+  const ua = String(req.headers['user-agent'] || '').trim();
+
+  // Hardened HTTP Security & Privacy headers on every response
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader(
+    'Permissions-Policy',
+    'geolocation=(), microphone=(), payment=(), usb=(), camera=(self)'
+  );
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  res.setHeader('Content-Security-Policy', HARDENED_CSP_POLICY);
+  res.setHeader('X-DNS-Prefetch-Control', 'on');
+
+  // Keep API & Admin console completely hidden from search indexers
+  if (
+    reqPath.startsWith('/api/') ||
+    reqPath === '/admin' ||
+    reqPath.startsWith('/admin/') ||
+    reqPath === '/superadmin'
+  ) {
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
+  }
+
+  const check = inspectEdgeRequestSecurity({
+    path: reqPath,
+    rawUrl,
+    method: req.method,
+    ip,
+    userAgent: ua,
+    origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+    referer: typeof req.headers.referer === 'string' ? req.headers.referer : undefined,
+    hasBearerAuth: Boolean(req.headers.authorization && req.headers.authorization.startsWith('Bearer ')),
+    body: req.body,
+  });
+
+  if (typeof check.rateLimit === 'number') {
+    res.setHeader('X-RateLimit-Limit', String(check.rateLimit));
+  }
+  if (typeof check.rateRemaining === 'number') {
+    res.setHeader('X-RateLimit-Remaining', String(check.rateRemaining));
+  }
+
+  if (!check.allowed) {
+    if (check.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(check.retryAfterSeconds));
+    }
+    if (check.plainText) {
+      res.status(check.status || 403).type('text/plain').send(check.error || 'Forbidden');
       return;
     }
+    res.status(check.status || 429).json({
+      ok: false,
+      error: check.error || 'Solicitud bloqueada por seguridad.',
+      ...(check.retryAfterSeconds ? { retryAfterSeconds: check.retryAfterSeconds } : {}),
+    });
+    return;
   }
 
   next();
@@ -315,23 +400,29 @@ export interface AntiBotChallengePayload {
   expiresAt: number;
 }
 
+interface EncryptedAntiBotPayload {
+  nonce: string;
+  answer: number;
+  issuedAt: number;
+  expiresAt: number;
+}
+
 export function issueAntiBotChallenge(): AntiBotChallengePayload {
-  const a = 2 + Math.floor(Math.random() * 8);
-  const b = 1 + Math.floor(Math.random() * 9);
+  const a = 2 + crypto.randomInt(8);
+  const b = 1 + crypto.randomInt(9);
   const answer = a + b;
-  const nonce = crypto.randomBytes(12).toString('hex');
+  const nonce = crypto.randomBytes(16).toString('hex');
   const issuedAt = Date.now();
   const expiresAt = issuedAt + 10 * 60 * 1000;
 
-  const dataStr = `${nonce}.${answer}.${issuedAt}.${expiresAt}`;
-  const sig = crypto
-    .createHmac('sha256', getHmacKey())
-    .update(dataStr)
-    .digest('base64url');
+  const token = sealEncryptedEnvelope(
+    { nonce, answer, issuedAt, expiresAt } satisfies EncryptedAntiBotPayload,
+    ANTIBOT_CONTEXT,
+    getAntiBotSecret()
+  );
 
-  const payloadEncoded = Buffer.from(dataStr, 'utf8').toString('base64url');
   return {
-    token: `${payloadEncoded}.${sig}`,
+    token,
     question: `${a} + ${b}`,
     expiresAt,
   };
@@ -341,54 +432,35 @@ export function verifyAntiBotChallenge(
   token: string,
   submittedAnswer: string | number
 ): { valid: boolean; reason?: string } {
-  if (!token || typeof token !== 'string' || !token.includes('.')) {
+  if (!token || typeof token !== 'string') {
     return { valid: false, reason: 'Token de verificación inválido.' };
   }
-  const [payloadEncoded, sig] = token.split('.');
-  if (!payloadEncoded || !sig) {
-    return { valid: false, reason: 'Formato de verificación inválido.' };
+
+  const decrypted = openEncryptedEnvelope<EncryptedAntiBotPayload>(
+    token,
+    ANTIBOT_CONTEXT,
+    getAntiBotSecret()
+  );
+
+  if (!decrypted || !decrypted.nonce || typeof decrypted.answer !== 'number') {
+    return { valid: false, reason: 'Firma o cifrado de seguridad inválido.' };
   }
 
-  let dataStr = '';
-  try {
-    dataStr = Buffer.from(payloadEncoded, 'base64url').toString('utf8');
-  } catch {
-    return { valid: false, reason: 'Token ilegible.' };
-  }
-
-  const expectedSig = crypto
-    .createHmac('sha256', getHmacKey())
-    .update(dataStr)
-    .digest('base64url');
-
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return { valid: false, reason: 'Firma de seguridad inválida.' };
-  }
-
-  const parts = dataStr.split('.');
-  if (parts.length !== 4) {
-    return { valid: false, reason: 'Estructura de reto inválida.' };
-  }
-
-  const [nonce, expectedAnswerStr, , expiresAtStr] = parts;
-  const expiresAt = Number(expiresAtStr);
-  if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) {
+  if (!Number.isFinite(decrypted.expiresAt) || Date.now() > decrypted.expiresAt) {
     return { valid: false, reason: 'El reto de seguridad expiró. Genera uno nuevo.' };
   }
 
   pruneExpiredShieldEntries();
 
-  if (usedChallengeNonces.has(nonce)) {
+  if (usedChallengeNonces.has(decrypted.nonce)) {
     return { valid: false, reason: 'Este reto ya fue utilizado.' };
   }
 
   const numericSubmitted = Number(String(submittedAnswer).trim());
-  if (!Number.isFinite(numericSubmitted) || numericSubmitted !== Number(expectedAnswerStr)) {
+  if (!Number.isFinite(numericSubmitted) || numericSubmitted !== decrypted.answer) {
     return { valid: false, reason: 'Respuesta de verificación humana incorrecta.' };
   }
 
-  usedChallengeNonces.set(nonce, expiresAt);
+  usedChallengeNonces.set(decrypted.nonce, decrypted.expiresAt);
   return { valid: true };
 }

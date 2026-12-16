@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { verifyUnifiedBearerToken } from './authSyncServer';
-import type { StoreEmailProviderConfigInput } from './storeEmailServer';
+import { hasUnsafeResolvedDnsTarget, type StoreEmailProviderConfigInput } from './storeEmailServer';
 
 const SUPER_ADMIN_EMAIL = 'empresaalhadiqainvest@gmail.com';
 
@@ -264,6 +264,7 @@ async function sendWithStoreOrEnvConfig(params: {
       /^[a-zA-Z0-9.-]+$/.test(host) &&
       host.includes('.') &&
       !isBlockedInternalSmtpHost(host) &&
+      !(await hasUnsafeResolvedDnsTarget(host)) &&
       user &&
       pass &&
       !Number.isNaN(port) &&

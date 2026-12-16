@@ -28,3 +28,9 @@
 13. **Coupon Forgery Attack**: Store owner attempts `create /coupons/c1` to grant themselves a `$25` discount coupon without referral payment approval.
 14. **Self-Referral Abuse**: Store owner A creates a second store referring their own `referralCode` (`referrerOwnerUid == referredOwnerUid`).
 15. **Admin Email Spoof**: Non-admin store owner attempts `create /stores/storeB/inbox/msg1` or `list /adminEmails`.
+16. **Team Role Self-Escalation**: Invited cashier attempts `update /stores/s1/members/{uid}` or `/teamMemberships/{id}` changing their own `role` from `'cashier'` to `'owner'` or `'manager'`.
+17. **Cross-Tenant Promo Forgery**: Non-owner user attempts `create /stores/s1/promoCoupons/c1` to mint a 100% discount coupon.
+18. **Review Author Spoofing**: Attacker attempts `create /stores/s1/reviews/r1` with `reviewerUid != request.auth.uid`.
+19. **Wishlist Cross-User Read**: User A attempts `list /userWishlists` or `get /userWishlists/{id}` belonging to User B.
+20. **API Credentials Leak**: Non-owner user attempts `get /stores/s1/private/apiCredentials`.
+

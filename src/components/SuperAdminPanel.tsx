@@ -52,6 +52,7 @@ import {
   StoreStatus,
   StoreSubscriptionPaymentMethod,
   StoreTenant,
+  StorePlanTier,
   SubscriptionPayment,
   GuideVideoAudience,
   GuideVideoLanguage,
@@ -64,6 +65,7 @@ import {
   adminSetStoreStatus,
   adminSetStoreWarehousePos,
   adminUpdateStoreAndOwner,
+  adminUpdateStorePlan,
   compressImageFileToDataURL,
   DEFAULT_BILLING_SETTINGS,
   deletePlatformPaymentMethod,
@@ -97,6 +99,12 @@ import {
   togglePlatformGuideVideoActive,
   deletePlatformGuideVideo,
 } from '../services/saasService';
+import {
+  PLAN_TIERS,
+  evaluateStoreSubscriptionExpiry,
+  getPlanTierDefinition,
+  normalizeStorePlanTier,
+} from '../utils/enterpriseSaasHelpers';
 import {
   buildYouTubeEmbedUrl,
   buildYouTubeThumbnailUrl,
@@ -381,6 +389,60 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ onOpenWarehous
       setErrorNotice(
         err instanceof Error ? err.message : tr('Error cambiando Almacén & POS de la tienda.', 'Error changing store Warehouse & POS state.', '更改商店仓库与 POS 状态失败。')
       );
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleChangeStorePlan = async (store: StoreTenant, nextTier: StorePlanTier) => {
+    setIsBusy(true);
+    try {
+      const tierDef = getPlanTierDefinition(nextTier);
+      const customPrice =
+        nextTier === 'starter'
+          ? billing.starterPriceUSD ?? tierDef.monthlyPriceUSD
+          : nextTier === 'enterprise'
+            ? billing.enterprisePriceUSD ?? tierDef.monthlyPriceUSD
+            : billing.proPriceUSD ?? billing.monthlyPriceUSD ?? tierDef.monthlyPriceUSD;
+      await adminUpdateStorePlan(store, {
+        planTier: nextTier,
+        subscriptionPriceUSD: customPrice,
+      });
+      showNotice(
+        tr(
+          `Plan de "${store.storeName}" actualizado a ${tierDef.labelEs} ($${customPrice}/mes).`,
+          `"${store.storeName}" plan updated to ${tierDef.labelEs} ($${customPrice}/mo).`,
+          `"${store.storeName}" 的套餐已更新为 ${tierDef.labelEs} ($${customPrice}/月)。`
+        )
+      );
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : tr('Error actualizando plan.', 'Error updating plan.', '更新套餐失败。'));
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleExtendStoreExpiry = async (store: StoreTenant, days: number) => {
+    setIsBusy(true);
+    try {
+      const currentTier = normalizeStorePlanTier(store.planTier);
+      const currentExpiryMs = store.subscriptionExpiresAt ? Date.parse(store.subscriptionExpiresAt) : NaN;
+      const baseMs = Number.isFinite(currentExpiryMs) && currentExpiryMs > Date.now() ? currentExpiryMs : Date.now();
+      const nextIso = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+      await adminUpdateStorePlan(store, {
+        planTier: currentTier,
+        subscriptionPriceUSD: store.subscriptionPriceUSD,
+        subscriptionExpiresAt: nextIso,
+      });
+      showNotice(
+        tr(
+          `Suscripción de "${store.storeName}" extendida +${days} días (vence ${nextIso.slice(0, 10)}).`,
+          `"${store.storeName}" subscription extended +${days} days (expires ${nextIso.slice(0, 10)}).`,
+          `"${store.storeName}" 订阅已延长 +${days} 天（到期 ${nextIso.slice(0, 10)}）。`
+        )
+      );
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : tr('Error extendiendo vencimiento.', 'Error extending expiry.', '延长到期时间失败。'));
     } finally {
       setIsBusy(false);
     }
@@ -1408,10 +1470,27 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ onOpenWarehous
                           {store.category ? ` · ${translateCategoryLabel(store.category, lang)}` : ''}
                           {ownerEmailMap[store.id] ? ` · ${ownerEmailMap[store.id]}` : ''}
                         </div>
-                        <div className="text-[11px] text-slate-500 font-mono flex flex-wrap gap-2">
+                        <div className="text-[11px] text-slate-500 font-mono flex flex-wrap gap-2 items-center">
                           <span>
-                            /tienda/{store.slug} · ${store.subscriptionPriceUSD}{tr('/mes', '/mo', '/月')}
+                            /tienda/{store.slug} · Plan {getPlanTierDefinition(store.planTier).labelEs} · ${store.subscriptionPriceUSD}{tr('/mes', '/mo', '/月')}
                           </span>
+                          {(() => {
+                            const exp = evaluateStoreSubscriptionExpiry(store);
+                            if (!exp.hasExpiration || exp.daysRemaining === null) return null;
+                            return (
+                              <span
+                                className={
+                                  exp.isExpired
+                                    ? 'text-rose-300 font-semibold'
+                                    : exp.isExpiringSoon
+                                      ? 'text-amber-300 font-semibold'
+                                      : 'text-emerald-300/90'
+                                }
+                              >
+                                · {exp.isExpired ? tr('Suscripción vencida', 'Expired', '已过期') : tr(`Vence en ${exp.daysRemaining}d`, `Expires in ${exp.daysRemaining}d`, `${exp.daysRemaining}天后到期`)}
+                              </span>
+                            );
+                          })()}
                           <span
                             className={
                               (storeSubMethodsMap[store.id] || []).filter((m) => m.isActive).length > 0
@@ -1441,6 +1520,31 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ onOpenWarehous
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <select
+                        disabled={isBusy}
+                        value={normalizeStorePlanTier(store.planTier)}
+                        onChange={(e) => handleChangeStorePlan(store, e.target.value as StorePlanTier)}
+                        title={tr('Cambiar Plan SaaS de la tienda', 'Change store SaaS Plan', '更改商店 SaaS 套餐')}
+                        className="aurora-input px-3 py-2 rounded-xl text-xs font-semibold text-cyan-200 min-h-[40px]"
+                      >
+                        {Object.values(PLAN_TIERS).map((tier) => (
+                          <option key={tier.tier} value={tier.tier}>
+                            Plan {tier.labelEs} (${tier.tier === 'starter' ? billing.starterPriceUSD ?? 15 : tier.tier === 'enterprise' ? billing.enterprisePriceUSD ?? 59 : billing.proPriceUSD ?? billing.monthlyPriceUSD ?? 25})
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleExtendStoreExpiry(store, 30)}
+                        className="aurora-btn-secondary px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 min-h-[40px] text-emerald-300 whitespace-nowrap"
+                        title={tr('Extender fecha de vencimiento +30 días', 'Extend subscription +30 days', '延长有效期 +30 天')}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>+30d</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => openStoreSubscriptionModal(store)}
@@ -3463,6 +3567,54 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ onOpenWarehous
                   value={billing.supportWhatsapp}
                   onChange={(e) => setBilling({ ...billing, supportWhatsapp: e.target.value })}
                   className="aurora-input w-full px-3 py-2.5 rounded-xl text-sm font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-cyan-400/15">
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">
+                  {tr('Plan Starter ($ USD/mes)', 'Starter Plan ($ USD/mo)', '入门版 ($ USD/月)')}
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1000"
+                  value={billing.starterPriceUSD ?? 15}
+                  onChange={(e) =>
+                    setBilling({ ...billing, starterPriceUSD: Math.max(1, Number(e.target.value) || 15) })
+                  }
+                  className="aurora-input w-full px-3 py-2.5 rounded-xl text-sm font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">
+                  {tr('Plan Pro ($ USD/mes)', 'Pro Plan ($ USD/mo)', '专业版 ($ USD/月)')}
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1000"
+                  value={billing.proPriceUSD ?? billing.monthlyPriceUSD ?? 25}
+                  onChange={(e) =>
+                    setBilling({ ...billing, proPriceUSD: Math.max(1, Number(e.target.value) || 25) })
+                  }
+                  className="aurora-input w-full px-3 py-2.5 rounded-xl text-sm font-mono tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">
+                  {tr('Plan Enterprise ($ USD/mes)', 'Enterprise Plan ($ USD/mo)', '企业版 ($ USD/月)')}
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="5000"
+                  value={billing.enterprisePriceUSD ?? 59}
+                  onChange={(e) =>
+                    setBilling({ ...billing, enterprisePriceUSD: Math.max(1, Number(e.target.value) || 59) })
+                  }
+                  className="aurora-input w-full px-3 py-2.5 rounded-xl text-sm font-mono tabular-nums"
                 />
               </div>
             </div>

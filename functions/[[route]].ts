@@ -4,6 +4,7 @@ import {
   listActiveStoresForSitemap,
   resolveActiveStoreServer,
 } from '../lib/storefrontSeoServer';
+import { inspectEdgeRequestSecurity } from '../lib/securityShieldServer';
 import {
   CloudflarePagesContext,
   syncCloudflareEnvToProcess,
@@ -20,6 +21,41 @@ export async function onRequest(context: CloudflarePagesContext): Promise<Respon
   const { request, env } = context;
   const url = new URL(request.url);
   const pathname = url.pathname;
+  const clientIp = (
+    request.headers.get('cf-connecting-ip') ||
+    request.headers.get('x-forwarded-for') ||
+    'unknown'
+  )
+    .split(',')[0]
+    .trim();
+
+  const edgeCheck = inspectEdgeRequestSecurity({
+    path: pathname,
+    rawUrl: `${url.pathname}${url.search}`,
+    method: request.method.toUpperCase(),
+    ip: clientIp,
+    userAgent: request.headers.get('user-agent') || '',
+    origin: request.headers.get('origin') || undefined,
+    referer: request.headers.get('referer') || undefined,
+  });
+
+  if (!edgeCheck.allowed) {
+    const extraHeaders = new Headers({
+      'Content-Type': edgeCheck.plainText ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8',
+    });
+    if (edgeCheck.retryAfterSeconds) {
+      extraHeaders.set('Retry-After', String(edgeCheck.retryAfterSeconds));
+    }
+    return withCloudflareSecurityHeaders(
+      new Response(
+        edgeCheck.plainText
+          ? edgeCheck.error || 'Forbidden'
+          : JSON.stringify({ ok: false, error: edgeCheck.error || 'Forbidden' }),
+        { status: edgeCheck.status || 403, headers: extraHeaders }
+      ),
+      true
+    );
+  }
 
   // 1. Proxy Firebase Auth same-origin routes (/__/auth/* and /__/firebase/*)
   if (pathname.startsWith('/__/auth/') || pathname.startsWith('/__/firebase/')) {
@@ -176,6 +212,12 @@ Sitemap: ${baseOrigin}/sitemap.xml
     }
   }
 
+  const isPrivateAdminPath =
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname === '/superadmin' ||
+    pathname.startsWith('/superadmin/');
+
   return withCloudflareSecurityHeaders(
     new Response(indexHtml, {
       status: 200,
@@ -183,6 +225,7 @@ Sitemap: ${baseOrigin}/sitemap.xml
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-cache',
       },
-    })
+    }),
+    isPrivateAdminPath
   );
 }

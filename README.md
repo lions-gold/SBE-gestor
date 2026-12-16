@@ -7,10 +7,13 @@
 ## Arquitectura de Despliegue Multiplataforma (desde GitHub)
 
 - **Frontend SPA + PWA:** React 19 + TypeScript + Vite 8 + Tailwind CSS v4 (`npm run build` → `dist/`).
+- **CI/CD en GitHub (`.github/workflows/ci.yml`):** Valida automáticamente TypeScript, reglas de seguridad Firestore (`eslint`) y compilaciones en cada push/PR.
 - **GitHub Pages (Estático con SPA Fallback):** Workflow automático `.github/workflows/deploy-pages.yml` usando `npm ci` + `npm run build:gh` y redirección `404.html` para rutas `/@tienda`.
-- **Cloudflare Pages + Functions (`wrangler.toml` + `functions/`):** Soporte nativo con `nodejs_compat`, enrutador `/api/*`, proxy `/__/auth/*`, fallback SPA 200 y SEO dinámico por tienda.
-- **Netlify (`netlify.toml`):** Listo para conectar el repo de GitHub con SPA fallback 200, cabeceras de seguridad y proxy `/__/auth/*` + `/__/firebase/*`.
-- **Render / Railway / Cloud Run / VPS (`render.yaml` + `server.ts`):** Servidor Node/Express completo (`npm run build && npm start`) con `/api/*`, proxy `/__/auth/*`, SEO dinámico y puerto automático `process.env.PORT || 3000`.
+- **Cloudflare Pages + Functions (`wrangler.toml` + `functions/` + `.github/workflows/deploy-cloudflare.yml`):** Soporte nativo con `nodejs_compat`, enrutador `/api/*`, proxy `/__/auth/*`, fallback SPA 200 y SEO dinámico por tienda.
+- **Netlify (`netlify.toml`):** Conecta el repo de GitHub con SPA fallback 200, cabeceras de seguridad y proxy `/__/auth/*` + `/__/firebase/*`.
+- **Firebase Hosting + Firestore (`firebase.json` + `.firebaserc`):** Despliegue estático SPA + reglas de seguridad `firestore.rules` sobre la base de datos configurada.
+- **Render / Railway / Fly.io / Cloud Run (`render.yaml`, `railway.json`, `fly.toml`, `cloudbuild.yaml`, `server.ts`):** Servidor Node/Express completo (`npm run build && npm start`) con `/api/*`, proxy `/__/auth/*`, SEO dinámico, apagado elegante (`SIGTERM`) y healthcheck `/api/health`.
+- **Docker / VPS / Coolify (`Dockerfile`, `.dockerignore`, `docker-compose.yml`):** Imagen multi-etapa Node 22 Alpine no-root lista para cualquier servidor o contenedor.
 
 ---
 

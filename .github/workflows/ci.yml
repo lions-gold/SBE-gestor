@@ -1,0 +1,35 @@
+name: CI Build & Security Lint
+
+on:
+  push:
+    branches: ['main']
+  pull_request:
+    branches: ['main']
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: ESLint & Firestore security rules check
+        run: npx eslint .
+
+      - name: Build multi-platform SPA bundle
+        run: npm run build
+
+      - name: Build GitHub Pages bundle
+        run: npm run build:gh

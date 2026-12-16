@@ -46,10 +46,15 @@ import {
   ChevronRight,
   Image as ImageIcon,
   MapPin,
+  Users,
+  Building2,
+  Tag,
+  Webhook,
 } from 'lucide-react';
 import { MerchantVectorTab } from './MerchantVectorTab';
 import { EmailProviderConfigPanel } from './EmailProviderConfigPanel';
 import { StoreOperationsControlPanel } from './StoreOperationsControlPanel';
+import { StoreEnterpriseHub } from './StoreEnterpriseHub';
 import { SizeTagBuilder } from './SizeTagBuilder';
 import { LanguageSettings } from './LanguageSettings';
 import { QrUploadField, QrZoomModal } from './QrCodeModalAndField';
@@ -78,6 +83,7 @@ import {
   ReferralCoupon,
   SalesPaymentMethod,
   ShippingType,
+  StoreBranch,
   StoreCartItem,
   StoreInboxMessage,
   StoreOrder,
@@ -86,6 +92,7 @@ import {
   StoreReferral,
   StoreSocialLinks,
   StoreSubscriptionPaymentMethod,
+  StoreTeamRole,
   StoreTenant,
   SubscriptionPayment,
   SubscriptionPaymentMethod,
@@ -94,8 +101,18 @@ import {
   PendingCheckoutUser,
   StorePendingNotification,
   StoreEmailConfig,
+  TeamMembershipLookup,
   VectorTicket,
 } from '../types';
+import {
+  checkStorePlanQuota,
+  claimPendingTeamMemberships,
+  evaluateStoreSubscriptionExpiry,
+  fetchAccessibleTeamStores,
+  getPlanTierDefinition,
+  subscribeMyTeamMemberships,
+  subscribeStoreBranches,
+} from '../services/enterpriseSaasService';
 import {
   buildPaymentVoucherLinks,
   claimPendingAdminStoresForUser,
@@ -221,6 +238,9 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
   const { lang, t, tr } = useLanguage();
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [stores, setStores] = useState<StoreTenant[]>([]);
+  const [teamStores, setTeamStores] = useState<Array<{ store: StoreTenant; role: StoreTeamRole }>>([]);
+  const [teamMemberships, setTeamMemberships] = useState<TeamMembershipLookup[]>([]);
+  const [storeBranches, setStoreBranches] = useState<StoreBranch[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>('');
   const [isCreatingNewStore, setIsCreatingNewStore] = useState(false);
 
@@ -255,6 +275,10 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
     | 'payment_methods'
     | 'orders'
     | 'operations'
+    | 'team'
+    | 'branches'
+    | 'promos'
+    | 'integrations'
     | 'referrals'
     | 'inbox'
     | 'vector'
@@ -333,6 +357,11 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
   const [prodUnit, setProdUnit] = useState('und');
   const [prodAvailableSizes, setProdAvailableSizes] = useState<string[]>([]);
   const [prodSizeGuide, setProdSizeGuide] = useState('');
+  const [prodFlashPrice, setProdFlashPrice] = useState('');
+  const [prodFlashEndsAt, setProdFlashEndsAt] = useState('');
+  const [prodWholesaleMinQty, setProdWholesaleMinQty] = useState('');
+  const [prodWholesalePrice, setProdWholesalePrice] = useState('');
+  const [prodBranchId, setProdBranchId] = useState('');
 
   // Bulk Import Preview State
   const [importPreview, setImportPreview] = useState<StoreProductInput[]>([]);
@@ -438,6 +467,12 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
           `${tr('Tienda vinculada automáticamente:', 'Store automatically linked:', '店铺已自动关联:')} ${claimed.map((s) => s.storeName).join(', ')}`
         );
       });
+      claimPendingTeamMemberships(user).then((claimedTeam) => {
+        if (cancelled || claimedTeam.length === 0) return;
+        fetchAccessibleTeamStores(claimedTeam).then((ts) => {
+          if (!cancelled) setTeamStores(ts);
+        });
+      });
     }
 
     const unsubStores = subscribeOwnerStores(user.uid, (list) => {
@@ -447,19 +482,52 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         setSelectedStoreId((prev) => prev || list[0].id);
       }
     });
+    const unsubTeamMem = subscribeMyTeamMemberships(user, (memberships) => {
+      setTeamMemberships(memberships);
+      fetchAccessibleTeamStores(memberships).then((ts) => {
+        if (!cancelled) {
+          setTeamStores(ts);
+          if (ts.length > 0) {
+            setSelectedStoreId((prev) => prev || ts[0].store.id);
+          }
+        }
+      });
+    });
     const unsubPays = subscribeOwnerPayments(user.uid, setPayments);
     const unsubRefs = subscribeOwnerReferrals(user.uid, setReferrals);
     const unsubCoups = subscribeOwnerCoupons(user.uid, setCoupons);
     return () => {
       cancelled = true;
       unsubStores();
+      unsubTeamMem();
       unsubPays();
       unsubRefs();
       unsubCoups();
     };
   }, [user, effectiveUid]);
 
-  const activeStore = stores.find((s) => s.id === selectedStoreId) || stores[0] || null;
+  const combinedManagedStores = React.useMemo(() => {
+    const map = new Map<string, StoreTenant>();
+    stores.forEach((s) => map.set(s.id, s));
+    teamStores.forEach(({ store }) => {
+      if (!map.has(store.id)) map.set(store.id, store);
+    });
+    return Array.from(map.values());
+  }, [stores, teamStores]);
+
+  const activeStore =
+    combinedManagedStores.find((s) => s.id === selectedStoreId) ||
+    combinedManagedStores[0] ||
+    null;
+
+  const activeStoreRole: StoreTeamRole = React.useMemo(() => {
+    if (!activeStore) return 'owner';
+    if (activeStore.ownerUid === effectiveUid) return 'owner';
+    const found = teamMemberships.find(
+      (m) => m.storeId === activeStore.id && m.status === 'active'
+    );
+    return found?.role || 'owner';
+  }, [activeStore, effectiveUid, teamMemberships]);
 
   useEffect(() => {
     if (!activeStore || !effectiveUid) {
@@ -510,20 +578,25 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
       .then((cfg) => setStoreEmailConfig(cfg))
       .catch(() => {});
 
-    const unsubStorePm = subscribeAllStorePaymentMethodsForOwner(activeStore.id, user.uid, (list) => {
-      setStorePaymentMethods(list);
-      saveCachedStorePaymentMethods(activeStore.id, list);
-    });
+    const unsubStorePm = subscribeAllStorePaymentMethodsForOwner(
+      activeStore.id,
+      activeStore.ownerUid,
+      (list) => {
+        setStorePaymentMethods(list);
+        saveCachedStorePaymentMethods(activeStore.id, list);
+      }
+    );
     const unsubStoreSubPm = subscribeStoreSubscriptionMethodsForOwner(
       activeStore.id,
-      user.uid,
+      activeStore.ownerUid,
       (list) => {
         setStoreSubscriptionMethods(list);
         saveCachedStoreSubscriptionMethods(activeStore.id, list);
       }
     );
+    const unsubBranches = subscribeStoreBranches(activeStore.id, setStoreBranches, true);
 
-    if (!activeStore.referralCode && !isAppEffectivelyOffline()) {
+    if (!activeStore.referralCode && !isAppEffectivelyOffline() && activeStore.ownerUid === user.uid) {
       ensureStoreReferralCode(activeStore).catch(() => {});
     }
 
@@ -537,6 +610,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
       unsubVecTickets();
       unsubStorePm();
       unsubStoreSubPm();
+      unsubBranches();
     };
   }, [activeStore, user, effectiveUid]);
 
@@ -949,7 +1023,20 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
 
   const availableCoupons = coupons.filter((c) => c.status === 'available');
   const selectedCoupon = availableCoupons.find((c) => c.id === selectedCouponId) || null;
-  const baseSubscriptionUSD = billing.monthlyPriceUSD || 25;
+  const activePlanDef = activeStore
+    ? getPlanTierDefinition(activeStore.planTier, billing)
+    : getPlanTierDefinition('pro', billing);
+  const expiryInfo = activeStore ? evaluateStoreSubscriptionExpiry(activeStore) : null;
+  const quotaInfo = activeStore
+    ? checkStorePlanQuota(activeStore, {
+        products: products.length,
+        branches: storeBranches.length,
+        teamMembers: 0,
+      })
+    : null;
+  const baseSubscriptionUSD = activeStore
+    ? activePlanDef.monthlyPriceUSD
+    : billing.monthlyPriceUSD || 25;
   const netSubscriptionUSD = selectedCoupon
     ? Math.max(0, Number((baseSubscriptionUSD - selectedCoupon.discountUSD).toFixed(2)))
     : baseSubscriptionUSD;
@@ -1168,12 +1255,19 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
       finalImages.push(pendingUrl);
     }
 
+    const selectedBranch = storeBranches.find((b) => b.id === prodBranchId);
     const productInput: StoreProductInput = {
       id: editingProduct?.id,
       name: prodName,
       description: prodDesc,
       priceUSD: Number(prodPrice) || 0,
       costUSD: prodCost ? Number(prodCost) : undefined,
+      flashOfferPriceUSD: prodFlashPrice ? Number(prodFlashPrice) : undefined,
+      flashOfferEndsAt: prodFlashEndsAt ? new Date(`${prodFlashEndsAt}T23:59:59`).toISOString() : undefined,
+      wholesaleMinQty: prodWholesaleMinQty ? Number(prodWholesaleMinQty) : undefined,
+      wholesalePriceUSD: prodWholesalePrice ? Number(prodWholesalePrice) : undefined,
+      branchId: selectedBranch?.id,
+      branchName: selectedBranch?.name,
       rating: Number(prodRating) || 5,
       imageUrl: finalImages[0] || '',
       imageUrls: finalImages.length > 0 ? finalImages : undefined,
@@ -1192,6 +1286,11 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
       setProdDesc('');
       setProdPrice('');
       setProdCost('');
+      setProdFlashPrice('');
+      setProdFlashEndsAt('');
+      setProdWholesaleMinQty('');
+      setProdWholesalePrice('');
+      setProdBranchId('');
       setProdRating('5');
       setProdImages([]);
       setProdImageUrlInput('');
@@ -2432,6 +2531,16 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                   {t.merchant.statusSuspended}
                 </span>
               )}
+              <span className="text-xs font-mono text-cyan-300">
+                · Plan {activePlanDef.labelEs}
+                {quotaInfo ? ` (${products.length}/${quotaInfo.plan.maxProducts} prod.)` : ''}
+                {expiryInfo?.hasExpiration && expiryInfo.daysRemaining !== null
+                  ? expiryInfo.isExpired
+                    ? ' · Suscripción vencida'
+                    : ` · Vence en ${expiryInfo.daysRemaining}d`
+                  : ''}
+                {activeStoreRole !== 'owner' ? ` · Rol: ${activeStoreRole}` : ''}
+              </span>
             </div>
             <div className="text-xs text-slate-400">
               {t.merchant.ownerPrefix}: {activeStore.registeredOwnerName} · RIF: {activeStore.rif || t.merchant.noRif}
@@ -2441,13 +2550,13 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto lg:justify-end">
-          {stores.length > 1 && (
+          {combinedManagedStores.length > 1 && (
             <select
               value={activeStore.id}
               onChange={(e) => setSelectedStoreId(e.target.value)}
               className="aurora-input px-3 py-2 min-h-[40px] rounded-xl text-xs text-slate-100"
             >
-              {stores.map((s) => (
+              {combinedManagedStores.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.storeName} ({s.status === 'active' ? t.merchant.statusActive : s.status === 'pending' ? t.merchant.statusPending : t.merchant.statusSuspended})
                 </option>
@@ -2885,6 +2994,26 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
               pendingUsers.filter((u) => u.status === 'pending').length
             })`,
             icon: ClipboardList,
+          },
+          {
+            id: 'team',
+            label: tr('Equipo y Roles', 'Team & RBAC', '团队与权限'),
+            icon: Users,
+          },
+          {
+            id: 'branches',
+            label: `${tr('Sucursales', 'Branches', '多门店')} (${storeBranches.length})`,
+            icon: Building2,
+          },
+          {
+            id: 'promos',
+            label: tr('Promos y Reseñas', 'Promos & Reviews', '促销与评价'),
+            icon: Tag,
+          },
+          {
+            id: 'integrations',
+            label: tr('Dominio, API y Respaldo', 'Domain & API', '域名与接口'),
+            icon: Webhook,
           },
           {
             id: 'referrals',
@@ -3868,6 +3997,76 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                 )}
               </div>
 
+              {/* Flash Offer, Wholesale Tier & Physical Branch Assignment */}
+              <div className="pt-2 border-t border-cyan-400/15 space-y-2.5">
+                <div className="text-[11px] font-semibold text-cyan-300">
+                  {tr('Ofertas Flash, Precios al Mayor y Sucursal (Opcional)', 'Flash Offers, Wholesale Tiers & Branch (Optional)', '闪购价、批发阶梯与所属门店（可选）')}
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Precio Oferta Flash ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={prodFlashPrice}
+                      onChange={(e) => setProdFlashPrice(e.target.value)}
+                      placeholder="Ej: 19.90"
+                      className="aurora-input w-full px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Vigencia Flash hasta</label>
+                    <input
+                      type="date"
+                      value={prodFlashEndsAt}
+                      onChange={(e) => setProdFlashEndsAt(e.target.value)}
+                      className="aurora-input w-full px-2.5 py-1.5 rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Cant. Mín. al Mayor</label>
+                    <input
+                      type="number"
+                      min="2"
+                      value={prodWholesaleMinQty}
+                      onChange={(e) => setProdWholesaleMinQty(e.target.value)}
+                      placeholder="Ej: 6"
+                      className="aurora-input w-full px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Precio al Mayor ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={prodWholesalePrice}
+                      onChange={(e) => setProdWholesalePrice(e.target.value)}
+                      placeholder="Ej: 16.50"
+                      className="aurora-input w-full px-2.5 py-1.5 rounded-lg text-xs font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+                {storeBranches.length > 0 && (
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Sucursal / Almacén asignado</label>
+                    <select
+                      value={prodBranchId}
+                      onChange={(e) => setProdBranchId(e.target.value)}
+                      className="aurora-input w-full px-2.5 py-1.5 rounded-lg text-xs"
+                    >
+                      <option value="">Todas / Sede General</option>
+                      {storeBranches.map((br) => (
+                        <option key={br.id} value={br.id}>
+                          {br.name} ({br.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
               {/* Universal Size Configurator for any Product (Clothes, Footwear, Variants) */}
               <div className="pt-2 border-t border-cyan-400/15">
                 <SizeTagBuilder
@@ -3995,6 +4194,11 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                             setProdDesc(prod.description);
                             setProdPrice(String(prod.priceUSD));
                             setProdCost(prod.costUSD ? String(prod.costUSD) : '');
+                            setProdFlashPrice(prod.flashOfferPriceUSD ? String(prod.flashOfferPriceUSD) : '');
+                            setProdFlashEndsAt(prod.flashOfferEndsAt ? prod.flashOfferEndsAt.slice(0, 10) : '');
+                            setProdWholesaleMinQty(prod.wholesaleMinQty ? String(prod.wholesaleMinQty) : '');
+                            setProdWholesalePrice(prod.wholesalePriceUSD ? String(prod.wholesalePriceUSD) : '');
+                            setProdBranchId(prod.branchId || '');
                             setProdRating(String(prod.rating));
                             setProdImages(getProductImages(prod));
                             setProdImageUrlInput('');
@@ -5865,6 +6069,24 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
           onError={notifyError}
         />
       )}
+
+      {(activeTab === 'team' ||
+        activeTab === 'branches' ||
+        activeTab === 'promos' ||
+        activeTab === 'integrations') &&
+        activeStore &&
+        user && (
+          <StoreEnterpriseHub
+            mode={activeTab}
+            user={user}
+            store={activeStore}
+            activeRole={activeStoreRole}
+            products={products}
+            orders={orders}
+            onNotify={notify}
+            onError={notifyError}
+          />
+        )}
 
       {activeTab === 'email_smtp' && activeStore && user && (
         <div className="aurora-card rounded-2xl p-4 sm:p-6">
