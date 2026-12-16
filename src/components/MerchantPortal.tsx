@@ -60,6 +60,7 @@ import { normalizeSizeList, buildCartLineKey } from '../utils/clothingSizes';
 import {
   buildSocialShareIntents,
   copyTextToClipboard,
+  getPublicShareOrigin,
   getStoreUrlBundle,
   isValidStoreSubdomainSlug,
   normalizeStoreSubdomainSlug,
@@ -4587,10 +4588,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
 
             {(() => {
               const storeRefCode = activeStore.referralCode || '...';
-              const promoUrl =
-                typeof window !== 'undefined'
-                  ? `${window.location.origin}/?ref=${storeRefCode}`
-                  : `https://smith-solutions.app/?ref=${storeRefCode}`;
+              const promoUrl = `${getPublicShareOrigin()}/?ref=${storeRefCode}`;
               const waInviteText = encodeURIComponent(
                 tr(
                   `¡Hola! Te invito a crear tu propia tienda online con carrito, facturas PDF duales, Pago Móvil, Binance Pay y pedidos por WhatsApp en Smith Solutions E-Commerce ($25/mes).\n\nUsa mi enlace oficial de referido para registrarte:\n${promoUrl}\n\nCódigo de referido: ${storeRefCode}`,

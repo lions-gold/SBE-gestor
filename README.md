@@ -4,12 +4,13 @@
 
 ---
 
-## Arquitectura de Despliegue
+## Arquitectura de Despliegue Multiplataforma (desde GitHub)
 
 - **Frontend SPA + PWA:** React 19 + TypeScript + Vite 8 + Tailwind CSS v4 (`npm run build` → `dist/`).
-- **Cloudflare Pages + Functions (`wrangler.toml` + `functions/`):** Soporte nativo para Cloudflare Pages con `nodejs_compat`, enrutador `/api/*`, proxy ` /__/auth/*`, fallback SPA 200 (evitando errores 404 en rutas `/@tienda`), SEO dinámico y guía paso a paso descargable (`/guia-despliegue-cloudflare.pdf` o desde el botón en el pie de página).
-- **Servidor Node/Express (`server.ts`):** Usado en desarrollo local (`npm run dev`), Cloud Run o Railway, compartiendo lógica de negocio desde `lib/*.ts` (BCV/Binance, correo administrativo/tienda, recordatorios persistentes, OAuth PKCE, anti-bot HMAC, respaldo Supabase y resolución de tiendas). Escucha dinámicamente en `process.env.PORT || 3000`.
-- **GitHub Pages (Estático):** Workflow `.github/workflows/deploy-pages.yml` usando `npm ci` + `npm run build:gh`.
+- **GitHub Pages (Estático con SPA Fallback):** Workflow automático `.github/workflows/deploy-pages.yml` usando `npm ci` + `npm run build:gh` y redirección `404.html` para rutas `/@tienda`.
+- **Cloudflare Pages + Functions (`wrangler.toml` + `functions/`):** Soporte nativo con `nodejs_compat`, enrutador `/api/*`, proxy `/__/auth/*`, fallback SPA 200 y SEO dinámico por tienda.
+- **Netlify (`netlify.toml`):** Listo para conectar el repo de GitHub con SPA fallback 200, cabeceras de seguridad y proxy `/__/auth/*` + `/__/firebase/*`.
+- **Render / Railway / Cloud Run / VPS (`render.yaml` + `server.ts`):** Servidor Node/Express completo (`npm run build && npm start`) con `/api/*`, proxy `/__/auth/*`, SEO dinámico y puerto automático `process.env.PORT || 3000`.
 
 ---
 

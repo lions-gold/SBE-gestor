@@ -50,8 +50,9 @@ git push -u origin main
 # 2. ${tr('Publicar en GitHub Pages (o deja que GitHub Actions lo haga en cada push):', 'Deploy to GitHub Pages (or let GitHub Actions automate on push):', '部署到 GitHub Pages（或通过 GitHub Actions 自动部署）：')}
 npm run deploy:gh
 
-# 3. ${tr('Desplegar en Cloudflare Pages (Frontend + /api/*):', 'Deploy to Cloudflare Pages (Frontend + /api/*):', '部署到 Cloudflare Pages（前端与 /api/*）：')}
-npm run deploy:cf`;
+# 3. ${tr('Despliegue multiplataforma desde GitHub:', 'Multi-platform deploy from GitHub:', '从 GitHub 进行多平台部署：')}
+# - Cloudflare Pages: npm run deploy:cf (wrangler.toml + functions/)
+# - Netlify: netlify.toml | Render/Railway/Cloud Run: npm run build && npm start`;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#0B0F1E]/84 backdrop-blur-md flex items-center justify-center p-4">
@@ -64,7 +65,7 @@ npm run deploy:cf`;
             </div>
             <div>
               <h3 className="font-semibold text-[#F1F5F9] text-base font-display">
-                {tr('Conectar GitHub & Cloudflare Pages', 'Connect GitHub & Cloudflare Pages', '连接 GitHub 与 Cloudflare Pages')}
+                {tr('Despliegue Multiplataforma desde GitHub', 'Multi-Platform Deploy from GitHub', '从 GitHub 进行多平台部署')}
               </h3>
               <span className="text-slate-400 text-xs">
                 {tr('Cuenta:', 'Account:', '账号：')} {userEmail}
@@ -88,22 +89,22 @@ npm run deploy:cf`;
               {tr('Estado de Despliegue:', 'Deployment Status:', '部署状态：')}
             </span>
             <span className="font-mono text-[#34D399] font-bold">
-              {tr('Cloudflare + GitHub + Node Listos', 'Cloudflare + GitHub + Node Ready', 'Cloudflare + GitHub + Node 已就绪')}
+              {tr('Multiplataforma Listo', 'Multi-Platform Ready', '多平台已就绪')}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 text-slate-400 border-t border-cyan-400/15">
             <div>
-              <span>{tr('Rama activa:', 'Active branch:', '当前分支：')}</span>{' '}
-              <span className="text-[#F1F5F9] font-mono font-medium">main</span>
+              <span>{tr('GitHub Pages:', 'GitHub Pages:', 'GitHub Pages：')}</span>{' '}
+              <span className="text-[#F1F5F9] font-mono font-medium">deploy-pages.yml</span>
             </div>
             <div>
               <span>{tr('Cloudflare Pages:', 'Cloudflare Pages:', 'Cloudflare Pages：')}</span>{' '}
               <span className="text-[#F1F5F9] font-mono font-medium">wrangler.toml + functions/</span>
             </div>
             <div>
-              <span>{tr('Correo Git:', 'Git Email:', 'Git 邮箱：')}</span>{' '}
-              <span className="text-[#F1F5F9] font-mono font-medium truncate block">{userEmail}</span>
+              <span>{tr('Netlify / PaaS:', 'Netlify / PaaS:', 'Netlify / PaaS：')}</span>{' '}
+              <span className="text-[#F1F5F9] font-mono font-medium">netlify.toml · render.yaml</span>
             </div>
             <div>
               <span>{tr('Servidor Node/Express:', 'Node/Express Server:', 'Node/Express 服务端：')}</span>{' '}

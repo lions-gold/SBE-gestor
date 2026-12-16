@@ -54,6 +54,7 @@ import {
 import {
   extractStoreSlugFromRequest,
   injectStorefrontSeoIntoHtml,
+  isSharedHostingOrLocalHostServer,
   listActiveStoresForSitemap,
   resolveActiveStoreServer,
 } from './lib/storefrontSeoServer';
@@ -91,13 +92,13 @@ app.use((req, res, next) => {
   next();
 });
 
-// Production readiness diagnostics endpoint (boolean-only, shared with Vercel api/health)
+// Production readiness diagnostics endpoint (boolean-only, shared with Cloudflare Pages Functions)
 app.get('/api/health', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return res.json(buildProductionReadinessReport('express-node'));
 });
 
-// Real-time official BCV & Binance P2P Express API proxy route (shared with Vercel api/bcv)
+// Real-time official BCV & Binance P2P Express API proxy route (shared with Cloudflare Pages Functions)
 app.get('/api/bcv', async (req, res) => {
   try {
     const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
@@ -117,7 +118,7 @@ app.get('/api/bcv', async (req, res) => {
   }
 });
 
-// Super Admin Individual & Collective Email Dispatch Endpoint (shared with Vercel api/admin/send-email)
+// Super Admin Individual & Collective Email Dispatch Endpoint (shared with Cloudflare Pages Functions)
 app.post('/api/admin/send-email', async (req, res) => {
   try {
     const result = await handleAdminEmailDispatch(
@@ -389,7 +390,7 @@ app.get('/api/stores/resolve', async (req, res) => {
   return res.json({
     ok: true,
     found: Boolean(store),
-    tlsCertified: proto === 'https' || host.includes('.run.app'),
+    tlsCertified: proto === 'https' || isSharedHostingOrLocalHostServer(host),
     canonicalUrl: store ? `${baseOrigin}/@${store.slug}` : `${baseOrigin}/@${candidateSlug}`,
     catalogUrl: store
       ? `${baseOrigin}/catalogo/@${store.slug}`
@@ -401,6 +402,36 @@ app.get('/api/stores/resolve', async (req, res) => {
 // Explicit JSON 404 for unknown API routes
 app.all('/api/*', (_req, res) => {
   res.status(404).json({ error: 'Endpoint no encontrado en Smith Solutions E-Commerce API' });
+});
+
+// Same-origin Firebase Auth proxy for multi-platform Node/Express deployments (Render, Railway, Cloud Run, Fly.io)
+const FIREBASE_AUTH_PROXY_ORIGIN = 'https://banded-avatar-w7cvm.firebaseapp.com';
+app.all(['/__/auth/*', '/__/firebase/*'], async (req, res) => {
+  try {
+    const targetUrl = `${FIREBASE_AUTH_PROXY_ORIGIN}${req.originalUrl}`;
+    const headers = new Headers();
+    for (const [key, val] of Object.entries(req.headers)) {
+      const lower = key.toLowerCase();
+      if (lower === 'host' || lower === 'connection' || lower === 'content-length') continue;
+      if (typeof val === 'string') headers.set(key, val);
+    }
+    const upstream = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      redirect: 'manual',
+    });
+    res.status(upstream.status);
+    upstream.headers.forEach((value, key) => {
+      const lower = key.toLowerCase();
+      if (lower === 'content-encoding' || lower === 'transfer-encoding') return;
+      res.setHeader(key, value);
+    });
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buf);
+  } catch (err) {
+    console.error('Firebase auth proxy error:', err);
+    return res.status(502).send('Bad Gateway');
+  }
 });
 
 // Serve dynamic robots.txt with canonical origin (SEO friendly + Anti-Scraper)

@@ -228,7 +228,15 @@ export function isSharedHostingOrLocalHost(hostname: string): boolean {
     host.endsWith('.run.app') ||
     host.endsWith('.web.app') ||
     host.endsWith('.firebaseapp.com') ||
-    host.endsWith('.github.io')
+    host.endsWith('.github.io') ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.workers.dev') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.onrender.com') ||
+    host.endsWith('.up.railway.app') ||
+    host.endsWith('.fly.dev') ||
+    host.endsWith('.koyeb.app') ||
+    host.endsWith('.zeabur.app')
   );
 }
 
