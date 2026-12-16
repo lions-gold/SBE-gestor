@@ -1,0 +1,428 @@
+20:36:40.481 Running build in Washington, D.C., USA (East) – iad1
+20:36:40.482 Build machine configuration: 2 cores, 8 GB
+20:36:40.523 Cloning github.com/lions-gold/sistema-de-gestion-para-negocios (Branch: main, Commit: a69a059)
+20:36:40.596 Previous build caches not available.
+20:36:41.571 Cloning completed: 1.048s
+20:36:42.217 Running "vercel build"
+20:36:42.225 Vercel CLI 69.2.0
+20:36:42.915 Installing dependencies...
+20:36:43.378 npm warn Unknown env config "cache-dir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+20:36:45.124 npm warn ERESOLVE overriding peer dependency
+20:36:45.126 npm warn While resolving: @typescript-eslint/parser@8.72.2
+20:36:45.126 npm warn Found: typescript@7.0.2
+20:36:45.126 npm warn node_modules/typescript
+20:36:45.128 npm warn   dev typescript@"^7.0.2" from the root project
+20:36:45.128 npm warn   1 more (ts-api-utils)
+20:36:45.129 npm warn
+20:36:45.129 npm warn Could not resolve dependency:
+20:36:45.129 npm warn peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/parser@8.72.2
+20:36:45.129 npm warn node_modules/@typescript-eslint/parser
+20:36:45.129 npm warn   @typescript-eslint/parser@"8.72.2" from @typescript-eslint/rule-tester@8.72.2
+20:36:45.130 npm warn   node_modules/@typescript-eslint/rule-tester
+20:36:45.131 npm warn
+20:36:45.131 npm warn Conflicting peer dependency: typescript@6.0.3
+20:36:45.131 npm warn node_modules/typescript
+20:36:45.131 npm warn   peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/parser@8.72.2
+20:36:45.131 npm warn   node_modules/@typescript-eslint/parser
+20:36:45.131 npm warn     @typescript-eslint/parser@"8.72.2" from @typescript-eslint/rule-tester@8.72.2
+20:36:45.132 npm warn     node_modules/@typescript-eslint/rule-tester
+20:36:45.132 npm warn ERESOLVE overriding peer dependency
+20:36:45.132 npm warn While resolving: @typescript-eslint/project-service@8.72.2
+20:36:45.132 npm warn Found: typescript@7.0.2
+20:36:45.133 npm warn node_modules/typescript
+20:36:45.134 npm warn   dev typescript@"^7.0.2" from the root project
+20:36:45.134 npm warn   1 more (ts-api-utils)
+20:36:45.134 npm warn
+20:36:45.134 npm warn Could not resolve dependency:
+20:36:45.134 npm warn peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/project-service@8.72.2
+20:36:45.134 npm warn node_modules/@typescript-eslint/project-service
+20:36:45.134 npm warn   @typescript-eslint/project-service@"8.72.2" from @typescript-eslint/typescript-estree@8.72.2
+20:36:45.134 npm warn   node_modules/@typescript-eslint/typescript-estree
+20:36:45.135 npm warn
+20:36:45.135 npm warn Conflicting peer dependency: typescript@6.0.3
+20:36:45.135 npm warn node_modules/typescript
+20:36:45.135 npm warn   peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/project-service@8.72.2
+20:36:45.135 npm warn   node_modules/@typescript-eslint/project-service
+20:36:45.135 npm warn     @typescript-eslint/project-service@"8.72.2" from @typescript-eslint/typescript-estree@8.72.2
+20:36:45.135 npm warn     node_modules/@typescript-eslint/typescript-estree
+20:36:45.135 npm warn ERESOLVE overriding peer dependency
+20:36:45.136 npm warn While resolving: @typescript-eslint/rule-tester@8.72.2
+20:36:45.136 npm warn Found: typescript@7.0.2
+20:36:45.140 npm warn node_modules/typescript
+20:36:45.141 npm warn   dev typescript@"^7.0.2" from the root project
+20:36:45.141 npm warn   1 more (ts-api-utils)
+20:36:45.141 npm warn
+20:36:45.141 npm warn Could not resolve dependency:
+20:36:45.141 npm warn peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/rule-tester@8.72.2
+20:36:45.153 npm warn node_modules/@typescript-eslint/rule-tester
+20:36:45.153 npm warn   @typescript-eslint/rule-tester@"^8.57.2" from @firebase/eslint-plugin-security-rules@0.0.2
+20:36:45.153 npm warn   node_modules/@firebase/eslint-plugin-security-rules
+20:36:45.153 npm warn
+20:36:45.154 npm warn Conflicting peer dependency: typescript@6.0.3
+20:36:45.154 npm warn node_modules/typescript
+20:36:45.154 npm warn   peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/rule-tester@8.72.2
+20:36:45.154 npm warn   node_modules/@typescript-eslint/rule-tester
+20:36:45.154 npm warn     @typescript-eslint/rule-tester@"^8.57.2" from @firebase/eslint-plugin-security-rules@0.0.2
+20:36:45.154 npm warn     node_modules/@firebase/eslint-plugin-security-rules
+20:36:45.155 npm warn ERESOLVE overriding peer dependency
+20:36:45.155 npm warn While resolving: @typescript-eslint/tsconfig-utils@8.72.2
+20:36:45.155 npm warn Found: typescript@7.0.2
+20:36:45.155 npm warn node_modules/typescript
+20:36:45.155 npm warn   dev typescript@"^7.0.2" from the root project
+20:36:45.155 npm warn   1 more (ts-api-utils)
+20:36:45.155 npm warn
+20:36:45.155 npm warn Could not resolve dependency:
+20:36:45.155 npm warn peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/tsconfig-utils@8.72.2
+20:36:45.155 npm warn node_modules/@typescript-eslint/tsconfig-utils
+20:36:45.155 npm warn   @typescript-eslint/tsconfig-utils@"^8.72.2" from @typescript-eslint/project-service@8.72.2
+20:36:45.155 npm warn   node_modules/@typescript-eslint/project-service
+20:36:45.155 npm warn   1 more (@typescript-eslint/typescript-estree)
+20:36:45.155 npm warn
+20:36:45.155 npm warn Conflicting peer dependency: typescript@6.0.3
+20:36:45.156 npm warn node_modules/typescript
+20:36:45.156 npm warn   peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/tsconfig-utils@8.72.2
+20:36:45.156 npm warn   node_modules/@typescript-eslint/tsconfig-utils
+20:36:45.156 npm warn     @typescript-eslint/tsconfig-utils@"^8.72.2" from @typescript-eslint/project-service@8.72.2
+20:36:45.156 npm warn     node_modules/@typescript-eslint/project-service
+20:36:45.156 npm warn     1 more (@typescript-eslint/typescript-estree)
+20:36:45.156 npm warn ERESOLVE overriding peer dependency
+20:36:45.156 npm warn While resolving: @typescript-eslint/typescript-estree@8.72.2
+20:36:45.161 npm warn Found: typescript@7.0.2
+20:36:45.161 npm warn node_modules/typescript
+20:36:45.162 npm warn   dev typescript@"^7.0.2" from the root project
+20:36:45.162 npm warn   1 more (ts-api-utils)
+20:36:45.162 npm warn
+20:36:45.162 npm warn Could not resolve dependency:
+20:36:45.162 npm warn peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/typescript-estree@8.72.2
+20:36:45.162 npm warn node_modules/@typescript-eslint/typescript-estree
+20:36:45.162 npm warn   @typescript-eslint/typescript-estree@"8.72.2" from @typescript-eslint/parser@8.72.2
+20:36:45.162 npm warn   node_modules/@typescript-eslint/parser
+20:36:45.162 npm warn   2 more (@typescript-eslint/rule-tester, @typescript-eslint/utils)
+20:36:45.163 npm warn
+20:36:45.163 npm warn Conflicting peer dependency: typescript@6.0.3
+20:36:45.163 npm warn node_modules/typescript
+20:36:45.163 npm warn   peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/typescript-estree@8.72.2
+20:36:45.163 npm warn   node_modules/@typescript-eslint/typescript-estree
+20:36:45.163 npm warn     @typescript-eslint/typescript-estree@"8.72.2" from @typescript-eslint/parser@8.72.2
+20:36:45.163 npm warn     node_modules/@typescript-eslint/parser
+20:36:45.163 npm warn     2 more (@typescript-eslint/rule-tester, @typescript-eslint/utils)
+20:36:45.163 npm warn ERESOLVE overriding peer dependency
+20:36:45.163 npm warn While resolving: @typescript-eslint/utils@8.72.2
+20:36:45.163 npm warn Found: typescript@7.0.2
+20:36:45.163 npm warn node_modules/typescript
+20:36:45.163 npm warn   dev typescript@"^7.0.2" from the root project
+20:36:45.163 npm warn   1 more (ts-api-utils)
+20:36:45.163 npm warn
+20:36:45.163 npm warn Could not resolve dependency:
+20:36:45.163 npm warn peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/utils@8.72.2
+20:36:45.163 npm warn node_modules/@typescript-eslint/utils
+20:36:45.163 npm warn   @typescript-eslint/utils@"8.72.2" from @typescript-eslint/rule-tester@8.72.2
+20:36:45.163 npm warn   node_modules/@typescript-eslint/rule-tester
+20:36:45.163 npm warn
+20:36:45.163 npm warn Conflicting peer dependency: typescript@6.0.3
+20:36:45.163 npm warn node_modules/typescript
+20:36:45.163 npm warn   peer typescript@">=4.8.4 <6.1.0" from @typescript-eslint/utils@8.72.2
+20:36:45.163 npm warn   node_modules/@typescript-eslint/utils
+20:36:45.163 npm warn     @typescript-eslint/utils@"8.72.2" from @typescript-eslint/rule-tester@8.72.2
+20:36:45.163 npm warn     node_modules/@typescript-eslint/rule-tester
+20:37:00.709 npm warn deprecated glob@11.1.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+20:37:08.229 
+20:37:08.229 added 876 packages in 25s
+20:37:08.229 
+20:37:08.229 165 packages are looking for funding
+20:37:08.230   run `npm fund` for details
+20:37:08.230 npm warn install-scripts 6 packages have install scripts not yet covered by allowScripts:
+20:37:08.230 npm warn install-scripts   @firebase/util@1.15.3 (postinstall: node ./postinstall.js)
+20:37:08.230 npm warn install-scripts   @google/genai@2.32.0 (preinstall: echo 'preinstall: no-op')
+20:37:08.230 npm warn install-scripts   esbuild@0.27.0 (postinstall: node install.js)
+20:37:08.230 npm warn install-scripts   core-js@3.51.0 (postinstall: node -e "try{require('./postinstall')}catch(e){}")
+20:37:08.230 npm warn install-scripts   esbuild@0.28.2 (postinstall: node install.js)
+20:37:08.231 npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+20:37:08.231 npm warn install-scripts
+20:37:08.231 npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+20:37:08.374 npm warn Unknown env config "cache-dir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+20:37:08.387 
+20:37:08.387 > react-example@0.0.0 build
+20:37:08.387 > vite build
+20:37:08.387 
+20:37:08.659 vite v8.3.6 building client environment for production...
+20:37:08.671 transforming...
+20:37:09.694 ✓ 2426 modules transformed.
+20:37:09.914 rendering chunks...
+20:37:10.317 computing gzip size...
+20:37:10.348 dist/registerSW.js                                                      0.13 kB
+20:37:10.348 dist/manifest.webmanifest                                               0.67 kB
+20:37:10.348 dist/index.html                                                        16.68 kB │ gzip:   5.05 kB
+20:37:10.348 dist/assets/editorial_storefront_showcase_1795218110469-DkF8RIbT.jpg  726.71 kB
+20:37:10.348 dist/assets/fashion_boutique_showcase_1795218110948-BVhngNbS.jpg      732.41 kB
+20:37:10.348 dist/assets/inventory_bottles_showcase_1793999560657-CegbTm_8.jpg     855.85 kB
+20:37:10.348 dist/assets/pos_retail_cellar_1793999560459-B75hD4qu.jpg              863.15 kB
+20:37:10.348 dist/assets/index-CYJJiVte.css                                        139.07 kB │ gzip:  20.71 kB
+20:37:10.348 dist/assets/rolldown-runtime-XKyaHtl9.js                                0.72 kB │ gzip:   0.42 kB
+20:37:10.348 dist/assets/clothingSizes-nY6oe4J4.js                                   1.54 kB │ gzip:   0.96 kB
+20:37:10.348 dist/assets/alertNotifications-BowehWXY.js                              2.78 kB │ gzip:   1.26 kB
+20:37:10.348 dist/assets/fiscalPrinter-DcGSuzH-.js                                   4.79 kB │ gzip:   1.98 kB
+20:37:10.348 dist/assets/socialLinks-1jJYBdzC.js                                     5.88 kB │ gzip:   2.27 kB
+20:37:10.348 dist/assets/SizeTagBuilder-B6x-ESHx.js                                  6.67 kB │ gzip:   2.73 kB
+20:37:10.348 dist/assets/GitHubModal-BpzcBvbX.js                                     7.54 kB │ gzip:   2.80 kB
+20:37:10.348 dist/assets/QrCodeModalAndField-CXac0Z84.js                             8.40 kB │ gzip:   3.05 kB
+20:37:10.348 dist/assets/LanguageSettings-CfxGZUAD.js                               11.80 kB │ gzip:   4.61 kB
+20:37:10.348 dist/assets/WarehouseApp-Yg4ZqcIg.js                                   12.55 kB │ gzip:   4.59 kB
+20:37:10.348 dist/assets/authService-DCsMHHxa.js                                    15.37 kB │ gzip:   5.73 kB
+20:37:10.348 dist/assets/FiadosModule-xL9P_tHI.js                                   16.12 kB │ gzip:   4.93 kB
+20:37:10.348 dist/assets/seniatExport-D5nK9LQB.js                                   19.07 kB │ gzip:   6.00 kB
+20:37:10.348 dist/assets/BarcodeScannerModal-D9zbK162.js                            19.39 kB │ gzip:   6.51 kB
+20:37:10.348 dist/assets/pdfExport-BM7PMxN6.js                                      27.02 kB │ gzip:   8.14 kB
+20:37:10.348 dist/assets/VectorAssistantWidget-B-HmJ9Ni.js                          28.59 kB │ gzip:   8.58 kB
+20:37:10.348 dist/assets/purify.es-Dqk5qvad.js                                      29.02 kB │ gzip:  11.45 kB
+20:37:10.348 dist/assets/vendor-ui-BQtK9x97.js                                      30.60 kB │ gzip:  10.01 kB
+20:37:10.348 dist/assets/POSModule-Dr6rAasU.js                                      35.21 kB │ gzip:  10.23 kB
+20:37:10.348 dist/assets/StoreQrShareModal-BuxtNxmW.js                              52.77 kB │ gzip:  18.41 kB
+20:37:10.348 dist/assets/saasService-Ba-57q8j.js                                    61.36 kB │ gzip:  16.60 kB
+20:37:10.348 dist/assets/CashierModule-k8qMUf48.js                                  63.41 kB │ gzip:  13.76 kB
+20:37:10.348 dist/assets/AnalyticsModule-Cp9LGgu-.js                                65.83 kB │ gzip:  16.08 kB
+20:37:10.349 dist/assets/EmailProviderConfigPanel-wEO1PTTy.js                       76.68 kB │ gzip:  21.37 kB
+20:37:10.349 dist/assets/MarketplaceDirectory-OOoULhKC.js                           82.88 kB │ gzip:  20.94 kB
+20:37:10.349 dist/assets/platformLabelsI18n-Cb3suH2b.js                            104.92 kB │ gzip:  37.44 kB
+20:37:10.349 dist/assets/InventoryModule-Ca19Pik-.js                               111.70 kB │ gzip:  28.67 kB
+20:37:10.349 dist/assets/index.es-Bz91DzMC.js                                      151.42 kB │ gzip:  48.91 kB
+20:37:10.349 dist/assets/SuperAdminPanel-BteQFNBK.js                               168.02 kB │ gzip:  39.06 kB
+20:37:10.349 dist/assets/vendor-react-kBkuBMnL.js                                  207.12 kB │ gzip:  64.96 kB
+20:37:10.349 dist/assets/vendor-supabase-Bwg-Mbi7.js                               218.95 kB │ gzip:  56.76 kB
+20:37:10.349 dist/assets/MerchantPortal-CSEhVo60.js                                242.73 kB │ gzip:  61.56 kB
+20:37:10.349 dist/assets/index-SVgSbTwG.js                                         343.55 kB │ gzip: 107.08 kB
+20:37:10.349 dist/assets/vendor-qr-B_cpbFte.js                                     368.44 kB │ gzip: 108.02 kB
+20:37:10.349 dist/assets/vendor-charts-8203sVpY.js                                 430.93 kB │ gzip: 121.78 kB
+20:37:10.351 dist/assets/vendor-pdf-SvEBPCpJ.js                                    630.41 kB │ gzip: 185.93 kB
+20:37:10.351 dist/assets/vendor-firebase-DyxvQR6I.js                               645.70 kB │ gzip: 192.83 kB
+20:37:10.352 
+20:37:10.352 ✓ built in 1.69s
+20:37:12.500 
+20:37:12.500 PWA v2.0.0
+20:37:12.500 mode      generateSW
+20:37:12.501 precache  53 entries (4579.87 KiB)
+20:37:12.501 files generated
+20:37:12.501   dist/sw.js
+20:37:12.501   dist/workbox-5b3f2944.js
+20:37:12.639 Using TypeScript 7.0.2 (local user-provided)
+20:37:12.641 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:12.819 error TS2688: Cannot find type definition file for 'node'.
+20:37:12.819   The file is in the program because:
+20:37:12.819     Entry point of type library 'node' specified in compilerOptions
+20:37:12.819 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:12.819   The file is in the program because:
+20:37:12.819     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:12.819 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:12.820   The file is in the program because:
+20:37:12.820     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:12.919 Using TypeScript 7.0.2 (local user-provided)
+20:37:12.919 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:13.080 error TS2688: Cannot find type definition file for 'node'.
+20:37:13.080   The file is in the program because:
+20:37:13.080     Entry point of type library 'node' specified in compilerOptions
+20:37:13.081 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:13.081   The file is in the program because:
+20:37:13.081     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:13.081 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:13.081   The file is in the program because:
+20:37:13.081     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:13.676 Using TypeScript 7.0.2 (local user-provided)
+20:37:13.677 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:13.884 error TS2688: Cannot find type definition file for 'node'.
+20:37:13.884   The file is in the program because:
+20:37:13.884     Entry point of type library 'node' specified in compilerOptions
+20:37:13.884 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:13.884   The file is in the program because:
+20:37:13.884     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:13.884 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:13.885   The file is in the program because:
+20:37:13.885     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:14.408 Using TypeScript 7.0.2 (local user-provided)
+20:37:14.408 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:14.571 error TS2688: Cannot find type definition file for 'node'.
+20:37:14.572   The file is in the program because:
+20:37:14.572     Entry point of type library 'node' specified in compilerOptions
+20:37:14.572 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:14.572   The file is in the program because:
+20:37:14.572     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:14.572 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:14.572   The file is in the program because:
+20:37:14.572     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:14.906 Using TypeScript 7.0.2 (local user-provided)
+20:37:14.906 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:15.082 error TS2688: Cannot find type definition file for 'node'.
+20:37:15.083   The file is in the program because:
+20:37:15.083     Entry point of type library 'node' specified in compilerOptions
+20:37:15.083 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:15.083   The file is in the program because:
+20:37:15.083     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:15.084 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:15.084   The file is in the program because:
+20:37:15.084     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:15.685 Using TypeScript 7.0.2 (local user-provided)
+20:37:15.685 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:15.859 error TS2688: Cannot find type definition file for 'node'.
+20:37:15.859   The file is in the program because:
+20:37:15.859     Entry point of type library 'node' specified in compilerOptions
+20:37:15.859 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:15.859   The file is in the program because:
+20:37:15.859     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:15.859 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:15.859   The file is in the program because:
+20:37:15.859     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:15.934 Using TypeScript 7.0.2 (local user-provided)
+20:37:15.934 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:16.092 error TS2688: Cannot find type definition file for 'node'.
+20:37:16.093   The file is in the program because:
+20:37:16.093     Entry point of type library 'node' specified in compilerOptions
+20:37:16.093 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:16.093   The file is in the program because:
+20:37:16.093     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:16.093 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:16.093   The file is in the program because:
+20:37:16.093     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:16.196 Using TypeScript 7.0.2 (local user-provided)
+20:37:16.196 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:16.340 error TS2688: Cannot find type definition file for 'node'.
+20:37:16.340   The file is in the program because:
+20:37:16.340     Entry point of type library 'node' specified in compilerOptions
+20:37:16.340 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:16.340   The file is in the program because:
+20:37:16.340     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:16.340 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:16.341   The file is in the program because:
+20:37:16.341     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:16.421 Using TypeScript 7.0.2 (local user-provided)
+20:37:16.421 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:16.621 error TS2688: Cannot find type definition file for 'node'.
+20:37:16.621   The file is in the program because:
+20:37:16.621     Entry point of type library 'node' specified in compilerOptions
+20:37:16.621 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:16.622   The file is in the program because:
+20:37:16.622     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:16.622 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:16.622   The file is in the program because:
+20:37:16.622     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:16.690 Using TypeScript 7.0.2 (local user-provided)
+20:37:16.691 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:16.884 error TS2688: Cannot find type definition file for 'node'.
+20:37:16.884   The file is in the program because:
+20:37:16.884     Entry point of type library 'node' specified in compilerOptions
+20:37:16.884 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:16.884   The file is in the program because:
+20:37:16.884     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:16.884 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:16.884   The file is in the program because:
+20:37:16.884     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:17.223 Using TypeScript 7.0.2 (local user-provided)
+20:37:17.223 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:17.414 error TS2688: Cannot find type definition file for 'node'.
+20:37:17.414   The file is in the program because:
+20:37:17.414     Entry point of type library 'node' specified in compilerOptions
+20:37:17.414 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:17.414   The file is in the program because:
+20:37:17.415     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:17.415 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:17.415   The file is in the program because:
+20:37:17.415     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:17.448 Using TypeScript 7.0.2 (local user-provided)
+20:37:17.448 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:17.593 error TS2688: Cannot find type definition file for 'node'.
+20:37:17.593   The file is in the program because:
+20:37:17.594     Entry point of type library 'node' specified in compilerOptions
+20:37:17.594 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:17.594   The file is in the program because:
+20:37:17.594     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:17.594 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:17.594   The file is in the program because:
+20:37:17.594     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:17.632 Using TypeScript 7.0.2 (local user-provided)
+20:37:17.633 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:17.860 error TS2688: Cannot find type definition file for 'node'.
+20:37:17.860   The file is in the program because:
+20:37:17.861     Entry point of type library 'node' specified in compilerOptions
+20:37:17.861 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:17.861   The file is in the program because:
+20:37:17.861     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:17.861 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:17.861   The file is in the program because:
+20:37:17.861     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:18.367 Using TypeScript 7.0.2 (local user-provided)
+20:37:18.367 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:18.581 error TS2688: Cannot find type definition file for 'node'.
+20:37:18.581   The file is in the program because:
+20:37:18.582     Entry point of type library 'node' specified in compilerOptions
+20:37:18.582 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:18.582   The file is in the program because:
+20:37:18.582     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:18.582 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:18.582   The file is in the program because:
+20:37:18.582     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:19.137 Using TypeScript 7.0.2 (local user-provided)
+20:37:19.138 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:19.330 error TS2688: Cannot find type definition file for 'node'.
+20:37:19.331   The file is in the program because:
+20:37:19.331     Entry point of type library 'node' specified in compilerOptions
+20:37:19.331 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:19.331   The file is in the program because:
+20:37:19.331     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:19.331 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:19.332   The file is in the program because:
+20:37:19.332     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:19.808 Using TypeScript 7.0.2 (local user-provided)
+20:37:19.810 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:20.031 error TS2688: Cannot find type definition file for 'node'.
+20:37:20.031   The file is in the program because:
+20:37:20.031     Entry point of type library 'node' specified in compilerOptions
+20:37:20.031 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:20.031   The file is in the program because:
+20:37:20.031     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:20.031 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:20.031   The file is in the program because:
+20:37:20.031     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:20.700 Using TypeScript 7.0.2 (local user-provided)
+20:37:20.700 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:20.882 error TS2688: Cannot find type definition file for 'node'.
+20:37:20.882   The file is in the program because:
+20:37:20.882     Entry point of type library 'node' specified in compilerOptions
+20:37:20.882 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:20.884   The file is in the program because:
+20:37:20.884     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:20.884 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:20.884   The file is in the program because:
+20:37:20.884     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:21.415 Using TypeScript 7.0.2 (local user-provided)
+20:37:21.416 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:21.584 error TS2688: Cannot find type definition file for 'node'.
+20:37:21.584   The file is in the program because:
+20:37:21.584     Entry point of type library 'node' specified in compilerOptions
+20:37:21.584 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:21.584   The file is in the program because:
+20:37:21.584     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:21.584 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:21.584   The file is in the program because:
+20:37:21.584     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:22.074 Using TypeScript 7.0.2 (local user-provided)
+20:37:22.074 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:22.248 error TS2688: Cannot find type definition file for 'node'.
+20:37:22.248   The file is in the program because:
+20:37:22.248     Entry point of type library 'node' specified in compilerOptions
+20:37:22.248 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:22.248   The file is in the program because:
+20:37:22.248     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:22.248 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:22.248   The file is in the program because:
+20:37:22.248     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:22.283 Using TypeScript 7.0.2 (local user-provided)
+20:37:22.283 Using the TypeScript 7.0.2 compiler executable for transpilation.
+20:37:22.476 error TS2688: Cannot find type definition file for 'node'.
+20:37:22.476   The file is in the program because:
+20:37:22.476     Entry point of type library 'node' specified in compilerOptions
+20:37:22.476 error TS2688: Cannot find type definition file for 'vite-plugin-pwa/client'.
+20:37:22.476   The file is in the program because:
+20:37:22.476     Entry point of type library 'vite-plugin-pwa/client' specified in compilerOptions
+20:37:22.476 error TS2688: Cannot find type definition file for 'vite/client'.
+20:37:22.476   The file is in the program because:
+20:37:22.476     Entry point of type library 'vite/client' specified in compilerOptions
+20:37:22.569 Build Completed in /vercel/output [40s]
+20:37:22.626 Deploying outputs...
