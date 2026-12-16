@@ -50,8 +50,8 @@ git push -u origin main
 # 2. ${tr('Publicar en GitHub Pages (o deja que GitHub Actions lo haga en cada push):', 'Deploy to GitHub Pages (or let GitHub Actions automate on push):', '部署到 GitHub Pages（或通过 GitHub Actions 自动部署）：')}
 npm run deploy:gh
 
-# 3. ${tr('Conectar con Vercel App:', 'Connect with Vercel App:', '连接 Vercel 应用：')}
-# ${tr('Importa el repo en vercel.com/new (detecta vercel.json y /api/* automáticamente)', 'Import repo at vercel.com/new (auto-detects vercel.json and /api/*)', '在 vercel.com/new 导入仓库（自动识别 vercel.json 与 /api/*）')}`;
+# 3. ${tr('Desplegar en Cloudflare Pages (Frontend + /api/*):', 'Deploy to Cloudflare Pages (Frontend + /api/*):', '部署到 Cloudflare Pages（前端与 /api/*）：')}
+npm run deploy:cf`;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#0B0F1E]/84 backdrop-blur-md flex items-center justify-center p-4">
@@ -64,7 +64,7 @@ npm run deploy:gh
             </div>
             <div>
               <h3 className="font-semibold text-[#F1F5F9] text-base font-display">
-                {tr('Conectar GitHub Pages & Vercel App', 'Connect GitHub Pages & Vercel App', '连接 GitHub Pages 与 Vercel')}
+                {tr('Conectar GitHub & Cloudflare Pages', 'Connect GitHub & Cloudflare Pages', '连接 GitHub 与 Cloudflare Pages')}
               </h3>
               <span className="text-slate-400 text-xs">
                 {tr('Cuenta:', 'Account:', '账号：')} {userEmail}
@@ -88,7 +88,7 @@ npm run deploy:gh
               {tr('Estado de Despliegue:', 'Deployment Status:', '部署状态：')}
             </span>
             <span className="font-mono text-[#34D399] font-bold">
-              {tr('Cloudflare + Vercel + GitHub Listos', 'Cloudflare + Vercel + GitHub Ready', 'Cloudflare + Vercel + GitHub 已就绪')}
+              {tr('Cloudflare + GitHub + Node Listos', 'Cloudflare + GitHub + Node Ready', 'Cloudflare + GitHub + Node 已就绪')}
             </span>
           </div>
 
@@ -106,8 +106,8 @@ npm run deploy:gh
               <span className="text-[#F1F5F9] font-mono font-medium truncate block">{userEmail}</span>
             </div>
             <div>
-              <span>{tr('Serverless Vercel:', 'Vercel Serverless:', 'Vercel 无服务器函数：')}</span>{' '}
-              <span className="text-[#F1F5F9] font-mono font-medium">vercel.json + /api/*</span>
+              <span>{tr('Servidor Node/Express:', 'Node/Express Server:', 'Node/Express 服务端：')}</span>{' '}
+              <span className="text-[#F1F5F9] font-mono font-medium">server.ts + /api/*</span>
             </div>
           </div>
         </div>

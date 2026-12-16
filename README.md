@@ -8,8 +8,7 @@
 
 - **Frontend SPA + PWA:** React 19 + TypeScript + Vite 8 + Tailwind CSS v4 (`npm run build` → `dist/`).
 - **Cloudflare Pages + Functions (`wrangler.toml` + `functions/`):** Soporte nativo para Cloudflare Pages con `nodejs_compat`, enrutador `/api/*`, proxy ` /__/auth/*`, fallback SPA 200 (evitando errores 404 en rutas `/@tienda`), SEO dinámico y guía paso a paso descargable (`/guia-despliegue-cloudflare.pdf` o desde el botón en el pie de página).
-- **Funciones Serverless en Vercel (`api/**/*.ts`):** Endpoints independientes que comparten lógica de negocio desde `lib/*.ts` (BCV/Binance, correo administrativo/tienda, recordatorios persistentes, OAuth PKCE, anti-bot HMAC, respaldo Supabase y resolución de tiendas).
-- **Servidor Node/Express (`server.ts`):** Usado en desarrollo local (`npm run dev`), Cloud Run o Railway. Escucha dinámicamente en `process.env.PORT || 3000`.
+- **Servidor Node/Express (`server.ts`):** Usado en desarrollo local (`npm run dev`), Cloud Run o Railway, compartiendo lógica de negocio desde `lib/*.ts` (BCV/Binance, correo administrativo/tienda, recordatorios persistentes, OAuth PKCE, anti-bot HMAC, respaldo Supabase y resolución de tiendas). Escucha dinámicamente en `process.env.PORT || 3000`.
 - **GitHub Pages (Estático):** Workflow `.github/workflows/deploy-pages.yml` usando `npm ci` + `npm run build:gh`.
 
 ---
@@ -49,15 +48,15 @@
 
 ---
 
-## Variables de Entorno Requeridas en Vercel (Producción)
+## Variables de Entorno Requeridas en Producción
 
 ### Secretos Exclusivos de Servidor (SIN prefijo `VITE_`)
-Configúralos únicamente en **Vercel → Project Settings → Environment Variables** (o Railway/Cloud Run):
+Configúralos únicamente en **Cloudflare Pages → Settings → Environment variables** (o Railway / Cloud Run):
 
 | Variable | Uso |
 | --- | --- |
 | `AUTH_SECRET` | Firma HMAC de sesiones HTTP-only y tokens anti-bot (`>= 32` bytes aleatorios) |
-| `AUTH_URL` | URL pública canónica (ej. `https://tu-dominio.vercel.app`) |
+| `AUTH_URL` | URL pública canónica (ej. `https://smith-solutions-ecommerce.pages.dev`) |
 | `GOOGLE_CLIENT_ID` | Client ID de Google OAuth 2.0 para `/api/auth/google` |
 | `GOOGLE_CLIENT_SECRET` | Client Secret de Google OAuth 2.0 (solo servidor) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Envío SMTP real de alertas, recordatorios y correos administrativos (o `RESEND_API_KEY`) |
@@ -69,7 +68,7 @@ Configúralos únicamente en **Vercel → Project Settings → Environment Varia
 ### Variables Públicas de Cliente (`VITE_*`)
 | Variable | Uso |
 | --- | --- |
-| `VITE_USE_SAME_ORIGIN_AUTH` | `true` en Vercel (requiere agregar `https://<tu-dominio>/__/auth/handler` en Google Cloud OAuth) |
+| `VITE_USE_SAME_ORIGIN_AUTH` | `true` en Cloudflare Pages / Express (requiere agregar `https://<tu-dominio>/__/auth/handler` en Google Cloud OAuth) |
 | `VITE_SUPABASE_URL` | URL pública de Supabase para failover cliente |
 | `VITE_SUPABASE_ANON_KEY` | JWT público `anon` de Supabase |
 | `VITE_GA_MEASUREMENT_ID` | ID de Google Analytics 4 |
@@ -79,4 +78,4 @@ Configúralos únicamente en **Vercel → Project Settings → Environment Varia
 
 ## Seguridad de Firebase en Producción
 
-El archivo `firebase-applet-config.json` contiene la configuración pública estándar del SDK web de Firebase (`apiKey` de navegador). Para evitar uso no autorizado fuera de tus dominios en producción, restringe esa clave en **Google Cloud Console → APIs y servicios → Credenciales → Restricciones de aplicación (Referentes HTTP)** permitiendo únicamente tus dominios de Vercel, GitHub Pages y Cloud Run.
+El archivo `firebase-applet-config.json` contiene la configuración pública estándar del SDK web de Firebase (`apiKey` de navegador). Para evitar uso no autorizado fuera de tus dominios en producción, restringe esa clave en **Google Cloud Console → APIs y servicios → Credenciales → Restricciones de aplicación (Referentes HTTP)** permitiendo únicamente tus dominios de Cloudflare Pages, GitHub Pages y Cloud Run.

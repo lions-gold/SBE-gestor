@@ -295,7 +295,7 @@ export function mapGoogleAuthError(
 
   if (rawCode === 'auth/unauthorized-domain') {
     const originHost =
-      typeof window !== 'undefined' ? window.location.hostname : 'sistema-de-gestion-para-negocios.vercel.app';
+      typeof window !== 'undefined' ? window.location.hostname : 'smith-solutions-ecommerce.pages.dev';
     return new GoogleAuthFriendlyError({
       code: rawCode,
       message:

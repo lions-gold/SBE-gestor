@@ -6,7 +6,7 @@ import { isOpenSourceOAuthConfigured } from './openSourceAuthServer';
 export interface ProductionReadinessReport {
   ok: true;
   timestamp: string;
-  runtime: 'vercel-serverless' | 'cloudflare-pages' | 'express-node';
+  runtime: 'cloudflare-pages' | 'express-node';
   capabilities: {
     bcvAndBinanceRates: true;
     geminiAi: boolean;
@@ -39,7 +39,7 @@ function hasFirebaseConfig(): boolean {
 }
 
 export function buildProductionReadinessReport(
-  runtime: 'vercel-serverless' | 'cloudflare-pages' | 'express-node'
+  runtime: 'cloudflare-pages' | 'express-node'
 ): ProductionReadinessReport {
   const hasSmtp = Boolean(
     process.env.SMTP_HOST?.trim() &&
