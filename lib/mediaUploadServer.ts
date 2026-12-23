@@ -85,6 +85,40 @@ function ensureUploadDir(): void {
   fs.mkdirSync(MEDIA_BASE_DIR, { recursive: true });
 }
 
+const EXT_TO_RULE: Record<string, MediaRule> = {
+  mp4: { ext: 'mp4', mime: 'video/mp4', kind: 'video', maxBytes: MAX_SERVER_VIDEO_BYTES },
+  webm: { ext: 'webm', mime: 'video/webm', kind: 'video', maxBytes: MAX_SERVER_VIDEO_BYTES },
+  mov: { ext: 'mov', mime: 'video/quicktime', kind: 'video', maxBytes: MAX_SERVER_VIDEO_BYTES },
+  m4v: { ext: 'm4v', mime: 'video/mp4', kind: 'video', maxBytes: MAX_SERVER_VIDEO_BYTES },
+  jpg: { ext: 'jpg', mime: 'image/jpeg', kind: 'image', maxBytes: MAX_SERVER_IMAGE_BYTES },
+  jpeg: { ext: 'jpg', mime: 'image/jpeg', kind: 'image', maxBytes: MAX_SERVER_IMAGE_BYTES },
+  png: { ext: 'png', mime: 'image/png', kind: 'image', maxBytes: MAX_SERVER_IMAGE_BYTES },
+  webp: { ext: 'webp', mime: 'image/webp', kind: 'image', maxBytes: MAX_SERVER_IMAGE_BYTES },
+};
+
+function resolveMediaRuleFromRequest(req: Request): MediaRule | null {
+  const contentTypeHeader = String(req.headers['content-type'] || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (MIME_TO_RULE[contentTypeHeader]) {
+    return MIME_TO_RULE[contentTypeHeader];
+  }
+  if (!contentTypeHeader || contentTypeHeader === 'application/octet-stream') {
+    let rawFileName = String(req.headers['x-file-name'] || '').trim();
+    try {
+      rawFileName = decodeURIComponent(rawFileName);
+    } catch {
+      // keep raw
+    }
+    const ext = path.extname(rawFileName).slice(1).toLowerCase();
+    if (ext && EXT_TO_RULE[ext]) {
+      return EXT_TO_RULE[ext];
+    }
+  }
+  return null;
+}
+
 export async function handleUploadProductMedia(req: Request, res: Response): Promise<void> {
   const verified = await verifyUnifiedBearerToken(req.headers.authorization);
   if (!verified.ok || !verified.uid) {
@@ -96,16 +130,12 @@ export async function handleUploadProductMedia(req: Request, res: Response): Pro
   }
 
   const rawStoreId = String(req.headers['x-store-id'] || '').trim();
-  if (rawStoreId && !SAFE_STORE_ID_RE.test(rawStoreId)) {
-    res.status(400).json({ ok: false, error: 'Identificador de tienda inválido.' });
+  if (!rawStoreId || !SAFE_STORE_ID_RE.test(rawStoreId)) {
+    res.status(400).json({ ok: false, error: 'Identificador de tienda inválido o faltante.' });
     return;
   }
 
-  const contentTypeHeader = String(req.headers['content-type'] || '')
-    .split(';')[0]
-    .trim()
-    .toLowerCase();
-  const rule = MIME_TO_RULE[contentTypeHeader];
+  const rule = resolveMediaRuleFromRequest(req);
   if (!rule) {
     res.status(415).json({
       ok: false,
@@ -131,7 +161,7 @@ export async function handleUploadProductMedia(req: Request, res: Response): Pro
           ? 'El video excede el límite máximo de 25 MB.'
           : 'La imagen excede el límite máximo de 4 MB.',
     });
-  return;
+    return;
   }
 
   if (!hasValidMagicBytes(body, rule)) {
@@ -178,12 +208,13 @@ export function handleServeProductMedia(req: Request, res: Response): void {
     return;
   }
 
-  if (!fs.existsSync(safePath)) {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(safePath);
+  } catch {
     res.status(404).json({ ok: false, error: 'Archivo multimedia no encontrado.' });
     return;
   }
-
-  const stat = fs.statSync(safePath);
   if (!stat.isFile()) {
     res.status(404).json({ ok: false, error: 'Recurso no disponible.' });
     return;
@@ -192,6 +223,7 @@ export function handleServeProductMedia(req: Request, res: Response): void {
   const ext = path.extname(safePath).slice(1).toLowerCase();
   const mimeType = EXT_TO_MIME[ext] || 'application/octet-stream';
   const totalSize = stat.size;
+  const isHead = req.method.toUpperCase() === 'HEAD';
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Disposition', 'inline');
@@ -199,15 +231,42 @@ export function handleServeProductMedia(req: Request, res: Response): void {
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   res.setHeader('Content-Type', mimeType);
 
+  const pipeSafeStream = (start?: number, end?: number) => {
+    const stream =
+      typeof start === 'number' && typeof end === 'number'
+        ? fs.createReadStream(safePath, { start, end })
+        : fs.createReadStream(safePath);
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(500).end();
+      } else {
+        res.end();
+      }
+    });
+    stream.pipe(res);
+  };
+
   const rangeHeader = req.headers.range;
   if (rangeHeader && /^bytes=/i.test(rangeHeader)) {
     const match = rangeHeader.replace(/^bytes=/i, '').match(/^(\d*)-(\d*)$/);
-    if (!match) {
+    if (!match || (!match[1] && !match[2])) {
       res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
       return;
     }
-    const start = match[1] ? Number.parseInt(match[1], 10) : 0;
-    const end = match[2] ? Math.min(totalSize - 1, Number.parseInt(match[2], 10)) : totalSize - 1;
+    let start: number;
+    let end: number;
+    if (!match[1] && match[2]) {
+      const suffixLen = Number.parseInt(match[2], 10);
+      if (Number.isNaN(suffixLen) || suffixLen <= 0) {
+        res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+        return;
+      }
+      start = Math.max(0, totalSize - suffixLen);
+      end = totalSize - 1;
+    } else {
+      start = Number.parseInt(match[1], 10);
+      end = match[2] ? Math.min(totalSize - 1, Number.parseInt(match[2], 10)) : totalSize - 1;
+    }
     if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= totalSize) {
       res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
       return;
@@ -215,10 +274,18 @@ export function handleServeProductMedia(req: Request, res: Response): void {
     res.status(206);
     res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
     res.setHeader('Content-Length', String(end - start + 1));
-    fs.createReadStream(safePath, { start, end }).pipe(res);
+    if (isHead) {
+      res.end();
+      return;
+    }
+    pipeSafeStream(start, end);
     return;
   }
 
   res.setHeader('Content-Length', String(totalSize));
-  fs.createReadStream(safePath).pipe(res);
+  if (isHead) {
+    res.end();
+    return;
+  }
+  pipeSafeStream();
 }

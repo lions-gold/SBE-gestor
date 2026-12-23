@@ -1884,27 +1884,31 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                         </span>
                       </div>
                     )}
-                    {product.category && (
-                      <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md bg-[#0B0F1E]/85 backdrop-blur-md border border-[#22D3EE]/25 text-[10px] font-semibold text-[#22D3EE]">
-                        {translateCategoryLabel(product.category, lang)}
-                      </span>
-                    )}
-                    {productVideos.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openProductQuickView(productImages.length);
-                        }}
-                        className="absolute bottom-2.5 left-2.5 px-2 py-1 rounded-md bg-[#0B0F1E]/90 hover:bg-violet-600/85 backdrop-blur-md border border-violet-400/55 text-[10px] font-semibold text-violet-100 flex items-center gap-1 transition-colors cursor-pointer z-10"
-                        title={tr('Ver video del producto', 'Watch product video', '观看商品视频')}
-                        aria-label={tr('Ver video del producto', 'Watch product video', '观看商品视频')}
-                      >
-                        <Play className="w-3 h-3 fill-current" />
-                        <span>
-                          {productVideos.length > 1 ? `${productVideos.length} Videos` : 'Video'}
-                        </span>
-                      </button>
+                    {(product.category || productVideos.length > 0) && (
+                      <div className="absolute top-2.5 left-2.5 flex flex-col items-start gap-1.5 z-10">
+                        {product.category && (
+                          <span className="px-2.5 py-0.5 rounded-md bg-[#0B0F1E]/85 backdrop-blur-md border border-[#22D3EE]/25 text-[10px] font-semibold text-[#22D3EE]">
+                            {translateCategoryLabel(product.category, lang)}
+                          </span>
+                        )}
+                        {productVideos.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openProductQuickView(productImages.length);
+                            }}
+                            className="px-2 py-1 rounded-md bg-[#0B0F1E]/90 hover:bg-violet-600/85 backdrop-blur-md border border-violet-400/55 text-[10px] font-semibold text-violet-100 flex items-center gap-1 transition-colors cursor-pointer"
+                            title={tr('Ver video del producto', 'Watch product video', '观看商品视频')}
+                            aria-label={tr('Ver video del producto', 'Watch product video', '观看商品视频')}
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>
+                              {productVideos.length > 1 ? `${productVideos.length} Videos` : 'Video'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     )}
                     {productImages.length > 1 && (
                       <>

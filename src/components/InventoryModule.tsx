@@ -82,6 +82,7 @@ import {
 import {
   isValidImageOrMediaUrl,
   isValidProductVideoUrl,
+  normalizeProductVideoUrl,
   parseProductVideoSource,
   uploadProductMediaFile,
 } from '../utils/productMedia';
@@ -460,7 +461,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     }
 
     const finalVideos = [...newVideos];
-    const pendingVideoUrl = newVideoUrlInput.trim();
+    const pendingVideoUrl = normalizeProductVideoUrl(newVideoUrlInput);
     if (
       pendingVideoUrl &&
       isValidProductVideoUrl(pendingVideoUrl) &&
@@ -540,6 +541,16 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         const dataUrl = await compressImageFileToDataURL(file, 400, 0.68, 75000);
         if (nextImages.includes(dataUrl)) continue;
         if (estimateNewImagesBytes([...nextImages, dataUrl]) > MAX_PRODUCT_IMAGES_TOTAL_BYTES) {
+          const currentUser = auth.currentUser;
+          if (activeStore && currentUser) {
+            const idToken = await currentUser.getIdToken();
+            const uploaded = await uploadProductMediaFile(file, activeStore.id, idToken);
+            if (uploaded.ok && uploaded.url && !nextImages.includes(uploaded.url)) {
+              nextImages.push(uploaded.url);
+              addedCount++;
+              continue;
+            }
+          }
           skippedBudget = true;
           break;
         }
@@ -575,7 +586,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   };
 
   const handleAddNewVideoUrl = () => {
-    const cleanUrl = newVideoUrlInput.trim();
+    const cleanUrl = normalizeProductVideoUrl(newVideoUrlInput);
     if (!cleanUrl) return;
     if (!isValidProductVideoUrl(cleanUrl)) {
       setImportFeedback({

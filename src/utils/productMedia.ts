@@ -36,8 +36,20 @@ export type ParsedVideoSource =
       label: string;
     };
 
-export function isValidProductVideoUrl(raw?: string | null): boolean {
+export function normalizeProductVideoUrl(raw?: string | null): string {
   const clean = (raw || '').trim();
+  if (!clean) return '';
+  if (SAFE_LOCAL_MEDIA_PATH_RE.test(clean)) return clean;
+  if (/^https?:\/\//i.test(clean)) return clean;
+  const ytId = extractYouTubeVideoId(clean);
+  if (ytId) return `https://youtu.be/${ytId}`;
+  const vimeoId = extractVimeoVideoId(clean);
+  if (vimeoId) return `https://vimeo.com/${vimeoId}`;
+  return clean;
+}
+
+export function isValidProductVideoUrl(raw?: string | null): boolean {
+  const clean = normalizeProductVideoUrl(raw);
   if (!clean || clean.length > 500) return false;
   if (SAFE_LOCAL_MEDIA_PATH_RE.test(clean)) return true;
   if (extractYouTubeVideoId(clean)) return true;
@@ -140,23 +152,59 @@ export interface ProductMediaUploadResult {
  * (/api/stores/upload-media) so videos and high-res photos stream cleanly
  * without overflowing Firestore's 1MB document limit.
  */
+const UPLOAD_EXT_TO_MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  m4v: 'video/mp4',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+export function resolveUploadMimeType(file: File): string | null {
+  const rawMime = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (
+    rawMime === 'video/mp4' ||
+    rawMime === 'video/webm' ||
+    rawMime === 'video/quicktime' ||
+    rawMime === 'video/x-m4v' ||
+    rawMime === 'image/jpeg' ||
+    rawMime === 'image/jpg' ||
+    rawMime === 'image/png' ||
+    rawMime === 'image/webp'
+  ) {
+    return rawMime === 'image/jpg' ? 'image/jpeg' : rawMime === 'video/x-m4v' ? 'video/mp4' : rawMime;
+  }
+  const extMatch = (file.name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+  if (extMatch && UPLOAD_EXT_TO_MIME[extMatch[1]]) {
+    return UPLOAD_EXT_TO_MIME[extMatch[1]];
+  }
+  return null;
+}
+
 export async function uploadProductMediaFile(
   file: File,
   storeId: string,
   idToken: string
 ): Promise<ProductMediaUploadResult> {
-  const mime = (file.type || '').toLowerCase();
-  const isVideo = mime.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
-  const isImage = mime.startsWith('image/') || /\.(jpg|jpeg|png|webp)$/i.test(file.name);
-
-  if (!isVideo && !isImage) {
+  const resolvedMime = resolveUploadMimeType(file);
+  if (!resolvedMime) {
     return {
       ok: false,
       error: 'Formato no permitido. Usa MP4, WebM, MOV para video o JPG, PNG, WebP para imagen.',
     };
   }
 
+  const isVideo = resolvedMime.startsWith('video/');
   const maxBytes = isVideo ? MAX_UPLOADED_VIDEO_BYTES : MAX_UPLOADED_IMAGE_BYTES;
+  if (file.size === 0) {
+    return {
+      ok: false,
+      error: 'El archivo seleccionado está vacío.',
+    };
+  }
   if (file.size > maxBytes) {
     return {
       ok: false,
@@ -171,7 +219,7 @@ export async function uploadProductMediaFile(
       method: 'POST',
       headers: {
         Authorization: `Bearer ${idToken}`,
-        'Content-Type': mime || (isVideo ? 'video/mp4' : 'image/jpeg'),
+        'Content-Type': resolvedMime,
         'X-Store-Id': storeId,
         'X-File-Name': encodeURIComponent(file.name || (isVideo ? 'video.mp4' : 'image.jpg')),
       },
@@ -180,6 +228,20 @@ export async function uploadProductMediaFile(
 
     const data = (await resp.json().catch(() => ({}))) as ProductMediaUploadResult;
     if (!resp.ok || !data.ok || !data.url) {
+      if (resp.status === 413) {
+        return {
+          ok: false,
+          error: isVideo
+            ? 'El video supera el límite de tamaño del servidor (25 MB).'
+            : 'La imagen supera el límite de tamaño del servidor (4 MB).',
+        };
+      }
+      if (resp.status === 401) {
+        return {
+          ok: false,
+          error: 'Tu sesión expiró. Vuelve a iniciar sesión e intenta subir el archivo de nuevo.',
+        };
+      }
       return {
         ok: false,
         error: data.error || 'No se pudo subir el archivo multimedia al servidor.',

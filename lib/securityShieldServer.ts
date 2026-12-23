@@ -299,6 +299,9 @@ export function inspectEdgeRequestSecurity(input: EdgeSecurityCheckInput): EdgeS
     ) {
       bucketGroup = 'api_ai_notify';
       limit = 40;
+    } else if (reqPath.startsWith('/api/stores/upload-media')) {
+      bucketGroup = 'api_media_upload';
+      limit = 30;
     } else if (reqPath.startsWith('/api/security/') || reqPath.startsWith('/api/auth/')) {
       bucketGroup = 'api_security';
       limit = 30;

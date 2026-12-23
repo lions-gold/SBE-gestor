@@ -89,7 +89,17 @@ app.use(applyAntiScanAndBotShield);
 app.post(
   '/api/stores/upload-media',
   express.raw({
-    type: ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp'],
+    type: [
+      'video/mp4',
+      'video/webm',
+      'video/quicktime',
+      'video/x-m4v',
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/webp',
+      'application/octet-stream',
+    ],
     limit: MAX_SERVER_VIDEO_BYTES + 1024 * 1024,
   }),
   async (req, res) => {
@@ -97,6 +107,9 @@ app.post(
   }
 );
 app.get('/api/media/:fileName', (req, res) => {
+  handleServeProductMedia(req, res);
+});
+app.head('/api/media/:fileName', (req, res) => {
   handleServeProductMedia(req, res);
 });
 

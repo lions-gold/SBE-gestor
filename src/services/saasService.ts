@@ -331,14 +331,19 @@ export function normalizeProductVideosPayload(
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of candidates) {
-    const clean = raw.trim();
+    let clean = raw.trim();
     if (!clean || clean.length > 500) continue;
     if (
       !/^https?:\/\//i.test(clean) &&
       !/^\/api\/media\/[a-zA-Z0-9_-]{8,96}\.(mp4|webm|mov|m4v)$/i.test(clean)
     ) {
-      continue;
+      if (/^(www\.|m\.|music\.|player\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com)\//i.test(clean)) {
+        clean = `https://${clean}`;
+      } else {
+        continue;
+      }
     }
+    if (clean.length > 500) continue;
     if (seen.has(clean)) continue;
     seen.add(clean);
     out.push(clean);

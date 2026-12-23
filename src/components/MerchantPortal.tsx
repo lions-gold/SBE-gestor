@@ -167,6 +167,7 @@ import {
 import {
   isValidImageOrMediaUrl,
   isValidProductVideoUrl,
+  normalizeProductVideoUrl,
   parseProductVideoSource,
   uploadProductMediaFile,
 } from '../utils/productMedia';
@@ -920,6 +921,15 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         const dataUrl = await compressImageFileToDataURL(file, 400, 0.68, 75000);
         if (nextImages.includes(dataUrl)) continue;
         if (estimateProdImagesBytes([...nextImages, dataUrl]) > MAX_PRODUCT_IMAGES_TOTAL_BYTES) {
+          if (activeStore && user && !isAppEffectivelyOffline()) {
+            const idToken = await user.getIdToken();
+            const uploaded = await uploadProductMediaFile(file, activeStore.id, idToken);
+            if (uploaded.ok && uploaded.url && !nextImages.includes(uploaded.url)) {
+              nextImages.push(uploaded.url);
+              addedCount++;
+              continue;
+            }
+          }
           skippedBudget = true;
           break;
         }
@@ -956,7 +966,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
   };
 
   const handleAddProductVideoUrl = () => {
-    const cleanUrl = prodVideoUrlInput.trim();
+    const cleanUrl = normalizeProductVideoUrl(prodVideoUrlInput);
     if (!cleanUrl) return;
     if (!isValidProductVideoUrl(cleanUrl)) {
       notifyError(
@@ -1372,7 +1382,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
     }
 
     const finalVideos = [...prodVideos];
-    const pendingVideoUrl = prodVideoUrlInput.trim();
+    const pendingVideoUrl = normalizeProductVideoUrl(prodVideoUrlInput);
     if (
       pendingVideoUrl &&
       isValidProductVideoUrl(pendingVideoUrl) &&
@@ -1440,6 +1450,12 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         description: productInput.description.trim() || 'Producto disponible en catálogo',
         priceUSD: Math.max(0, productInput.priceUSD),
         costUSD: productInput.costUSD,
+        ...(productInput.flashOfferPriceUSD !== undefined ? { flashOfferPriceUSD: productInput.flashOfferPriceUSD } : {}),
+        ...(productInput.flashOfferEndsAt ? { flashOfferEndsAt: productInput.flashOfferEndsAt } : {}),
+        ...(productInput.wholesaleMinQty !== undefined ? { wholesaleMinQty: productInput.wholesaleMinQty } : {}),
+        ...(productInput.wholesalePriceUSD !== undefined ? { wholesalePriceUSD: productInput.wholesalePriceUSD } : {}),
+        ...(productInput.branchId ? { branchId: productInput.branchId } : {}),
+        ...(productInput.branchName ? { branchName: productInput.branchName } : {}),
         rating: productInput.rating,
         imageUrl: finalImages[0] || '',
         ...(finalImages.length > 0 ? { imageUrls: finalImages } : {}),
@@ -1526,6 +1542,11 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         setProdDesc('');
         setProdPrice('');
         setProdCost('');
+        setProdFlashPrice('');
+        setProdFlashEndsAt('');
+        setProdWholesaleMinQty('');
+        setProdWholesalePrice('');
+        setProdBranchId('');
         setProdRating('5');
         setProdImages([]);
         setProdImageUrlInput('');
@@ -4498,6 +4519,12 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                       setProdDesc('');
                       setProdPrice('');
                       setProdCost('');
+                      setProdFlashPrice('');
+                      setProdFlashEndsAt('');
+                      setProdWholesaleMinQty('');
+                      setProdWholesalePrice('');
+                      setProdBranchId('');
+                      setProdRating('5');
                       setProdImages([]);
                       setProdImageUrlInput('');
                       setProdVideos([]);
