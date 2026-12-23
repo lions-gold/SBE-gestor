@@ -68,6 +68,11 @@ import {
   VerifyCustomDomainPayload,
   WebhookTestPayload,
 } from './lib/saasPlatformExtensionsServer';
+import {
+  handleServeProductMedia,
+  handleUploadProductMedia,
+  MAX_SERVER_VIDEO_BYTES,
+} from './lib/mediaUploadServer';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +84,21 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '1mb' }));
 app.use(applyAntiScanAndBotShield);
+
+// Authenticated product image/video upload & HTTP Range streaming
+app.post(
+  '/api/stores/upload-media',
+  express.raw({
+    type: ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp'],
+    limit: MAX_SERVER_VIDEO_BYTES + 1024 * 1024,
+  }),
+  async (req, res) => {
+    await handleUploadProductMedia(req, res);
+  }
+);
+app.get('/api/media/:fileName', (req, res) => {
+  handleServeProductMedia(req, res);
+});
 
 // Force HTTPS in production / proxy environments & add security headers
 app.use((req, res, next) => {

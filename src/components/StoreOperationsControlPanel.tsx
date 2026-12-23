@@ -868,14 +868,14 @@ export const StoreOperationsControlPanel: React.FC<StoreOperationsControlPanelPr
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 aurora-scroll-x max-w-full">
           {subTab === 'pending_orders' &&
             (['all', 'pending', 'confirmed', 'shipped'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setOrderStageFilter(st)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[36px] ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[36px] whitespace-nowrap shrink-0 cursor-pointer ${
                   orderStageFilter === st
                     ? 'aurora-btn-primary'
                     : 'aurora-btn-secondary'
@@ -893,7 +893,7 @@ export const StoreOperationsControlPanel: React.FC<StoreOperationsControlPanelPr
                 key={m}
                 type="button"
                 onClick={() => setShippingMethodFilter(m)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[36px] ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[36px] whitespace-nowrap shrink-0 cursor-pointer ${
                   shippingMethodFilter === m
                     ? 'aurora-btn-primary'
                     : 'aurora-btn-secondary'
@@ -909,7 +909,7 @@ export const StoreOperationsControlPanel: React.FC<StoreOperationsControlPanelPr
                 key={st}
                 type="button"
                 onClick={() => setRequestStatusFilter(st)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[36px] ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold min-h-[36px] whitespace-nowrap shrink-0 cursor-pointer ${
                   requestStatusFilter === st
                     ? 'aurora-btn-primary'
                     : 'aurora-btn-secondary'

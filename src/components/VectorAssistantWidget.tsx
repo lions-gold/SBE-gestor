@@ -980,7 +980,7 @@ export const VectorAssistantWidget: React.FC<VectorAssistantWidgetProps> = ({
           )}
 
           {/* Chat Messages */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#0B0F1E]/75">
+          <div className="flex-1 aurora-scroll-y p-3.5 space-y-3 bg-[#0B0F1E]/75">
             {currentMessages.map((msg) => {
               const recommended = (msg.recommendedProductIds || [])
                 .map((id) => activeProducts.find((p) => p.id === id))
@@ -1180,7 +1180,7 @@ export const VectorAssistantWidget: React.FC<VectorAssistantWidgetProps> = ({
           </div>
 
           {/* Contextual Quick Chips (Role & Storefront Aware) */}
-          <div className="px-3 py-1.5 bg-[#0B0F1E]/90 border-t border-cyan-400/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          <div className="px-3 py-1.5 bg-[#0B0F1E]/90 border-t border-cyan-400/10 flex items-center gap-1.5 aurora-scroll-x shrink-0">
             {activeStore ? (
               <>
                 <button

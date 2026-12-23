@@ -37,6 +37,8 @@ import {
   Globe,
   ChevronDown,
   Video,
+  Film,
+  Play,
   QrCode,
   Share2,
   Link2,
@@ -61,6 +63,7 @@ import { QrUploadField, QrZoomModal } from './QrCodeModalAndField';
 import { StoreQrShareModal } from './StoreQrShareModal';
 import { StoreQrGeneratorCard } from './StoreQrGeneratorCard';
 import { AnimatedNumber } from './AnimatedNumber';
+import { ScrollableTabsBar } from './ScrollableTabsBar';
 import { normalizeSizeList, buildCartLineKey } from '../utils/clothingSizes';
 import {
   buildSocialShareIntents,
@@ -129,11 +132,13 @@ import {
   fetchStoreOrderItems,
   getPlatformBillingSettings,
   getProductImages,
+  getProductVideos,
   importStoreProductsBatch,
   isStoreSlugAvailable,
   markStoreInboxMessageRead,
   MAX_PRODUCT_IMAGES,
   MAX_PRODUCT_IMAGES_TOTAL_BYTES,
+  MAX_PRODUCT_VIDEOS,
   normalizeReferralCode,
   parseImportedDatabaseFile,
   PaymentVoucherDispatchResult,
@@ -159,6 +164,12 @@ import {
   updateStoreOrderStatus,
   updateStoreTenantByOwner,
 } from '../services/saasService';
+import {
+  isValidImageOrMediaUrl,
+  isValidProductVideoUrl,
+  parseProductVideoSource,
+  uploadProductMediaFile,
+} from '../utils/productMedia';
 import { fetchStoreEmailConfigFromCloud } from '../services/emailDeliveryService';
 import {
   dispatchPendingNotificationEmail,
@@ -351,6 +362,10 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
   const [prodImages, setProdImages] = useState<string[]>([]);
   const [prodImageUrlInput, setProdImageUrlInput] = useState('');
   const [isUploadingProdPhotos, setIsUploadingProdPhotos] = useState(false);
+  const [prodVideos, setProdVideos] = useState<string[]>([]);
+  const [prodVideoUrlInput, setProdVideoUrlInput] = useState('');
+  const [isUploadingProdVideos, setIsUploadingProdVideos] = useState(false);
+  const [lastPublishedProductName, setLastPublishedProductName] = useState<string | null>(null);
   const [prodCategory, setProdCategory] = useState('General');
   const [prodSku, setProdSku] = useState('');
   const [prodStock, setProdStock] = useState('15');
@@ -839,7 +854,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
   const handleAddProductImageUrl = () => {
     const cleanUrl = prodImageUrlInput.trim();
     if (!cleanUrl) return;
-    if (!/^https?:\/\//i.test(cleanUrl) && !cleanUrl.startsWith('data:image/')) {
+    if (!isValidImageOrMediaUrl(cleanUrl)) {
       notifyError(
         tr(
           'Ingresa una URL válida que empiece con https:// o sube fotos desde tu dispositivo.',
@@ -937,6 +952,107 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
       notifyError(err instanceof Error ? err.message : tr('Error al procesar imagen.', 'Error processing image.', '处理图片时出错。'));
     } finally {
       setIsUploadingProdPhotos(false);
+    }
+  };
+
+  const handleAddProductVideoUrl = () => {
+    const cleanUrl = prodVideoUrlInput.trim();
+    if (!cleanUrl) return;
+    if (!isValidProductVideoUrl(cleanUrl)) {
+      notifyError(
+        tr(
+          'Ingresa un enlace válido de YouTube, Vimeo o video directo (https://...mp4/webm).',
+          'Enter a valid YouTube, Vimeo, or direct video link (https://...mp4/webm).',
+          '请输入有效的 YouTube、Vimeo 或直链视频地址（https://...mp4/webm）。'
+        )
+      );
+      return;
+    }
+    if (prodVideos.includes(cleanUrl)) {
+      setProdVideoUrlInput('');
+      return;
+    }
+    if (prodVideos.length >= MAX_PRODUCT_VIDEOS) {
+      notifyError(
+        tr(
+          `Máximo ${MAX_PRODUCT_VIDEOS} videos por producto.`,
+          `Maximum ${MAX_PRODUCT_VIDEOS} videos per product.`,
+          `每个商品最多上传 ${MAX_PRODUCT_VIDEOS} 个视频。`
+        )
+      );
+      return;
+    }
+    setProdVideos((prev) => [...prev, cleanUrl].slice(0, MAX_PRODUCT_VIDEOS));
+    setProdVideoUrlInput('');
+  };
+
+  const handleUploadProductVideo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files: File[] = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    if (!activeStore || !user) {
+      notifyError(
+        tr(
+          'Inicia sesión en línea para subir videos desde tu dispositivo, o pega un enlace de YouTube/Vimeo.',
+          'Sign in online to upload videos from your device, or paste a YouTube/Vimeo link.',
+          '请在线登录后从设备上传视频，或直接粘贴 YouTube/Vimeo 链接。'
+        )
+      );
+      return;
+    }
+
+    const remainingSlots = MAX_PRODUCT_VIDEOS - prodVideos.length;
+    if (remainingSlots <= 0) {
+      notifyError(
+        tr(
+          `Ya alcanzaste el máximo de ${MAX_PRODUCT_VIDEOS} videos para este producto.`,
+          `Maximum of ${MAX_PRODUCT_VIDEOS} videos reached for this product.`,
+          `已达到该商品最多 ${MAX_PRODUCT_VIDEOS} 个视频的上限。`
+        )
+      );
+      return;
+    }
+
+    setIsUploadingProdVideos(true);
+    try {
+      const idToken = await user.getIdToken();
+      const candidateFiles = files.slice(0, remainingSlots);
+      const addedUrls: string[] = [];
+      let lastErr = '';
+
+      for (const file of candidateFiles) {
+        const result = await uploadProductMediaFile(file, activeStore.id, idToken);
+        if (result.ok && result.url) {
+          addedUrls.push(result.url);
+        } else if (result.error) {
+          lastErr = result.error;
+        }
+      }
+
+      if (addedUrls.length > 0) {
+        setProdVideos((prev) =>
+          Array.from(new Set([...prev, ...addedUrls])).slice(0, MAX_PRODUCT_VIDEOS)
+        );
+        notify(
+          tr(
+            `${addedUrls.length} video(s) cargado(s) correctamente.`,
+            `${addedUrls.length} video(s) uploaded successfully.`,
+            `已成功上传 ${addedUrls.length} 个视频。`
+          )
+        );
+      }
+      if (lastErr && addedUrls.length < candidateFiles.length) {
+        notifyError(lastErr);
+      }
+    } catch (err) {
+      notifyError(
+        err instanceof Error
+          ? err.message
+          : tr('Error al subir el video.', 'Error uploading video.', '上传视频时出错。')
+      );
+    } finally {
+      setIsUploadingProdVideos(false);
     }
   };
 
@@ -1247,12 +1363,23 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
     const pendingUrl = prodImageUrlInput.trim();
     if (
       pendingUrl &&
-      (/^https?:\/\//i.test(pendingUrl) || pendingUrl.startsWith('data:image/')) &&
+      isValidImageOrMediaUrl(pendingUrl) &&
       !finalImages.includes(pendingUrl) &&
       finalImages.length < MAX_PRODUCT_IMAGES &&
       estimateProdImagesBytes([...finalImages, pendingUrl]) <= MAX_PRODUCT_IMAGES_TOTAL_BYTES
     ) {
       finalImages.push(pendingUrl);
+    }
+
+    const finalVideos = [...prodVideos];
+    const pendingVideoUrl = prodVideoUrlInput.trim();
+    if (
+      pendingVideoUrl &&
+      isValidProductVideoUrl(pendingVideoUrl) &&
+      !finalVideos.includes(pendingVideoUrl) &&
+      finalVideos.length < MAX_PRODUCT_VIDEOS
+    ) {
+      finalVideos.push(pendingVideoUrl);
     }
 
     const selectedBranch = storeBranches.find((b) => b.id === prodBranchId);
@@ -1271,6 +1398,8 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
       rating: Number(prodRating) || 5,
       imageUrl: finalImages[0] || '',
       imageUrls: finalImages.length > 0 ? finalImages : undefined,
+      videoUrl: finalVideos[0] || '',
+      videoUrls: finalVideos.length > 0 ? finalVideos : undefined,
       category: prodCategory,
       sku: prodSku,
       stock: Number(prodStock) || 0,
@@ -1294,6 +1423,8 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
       setProdRating('5');
       setProdImages([]);
       setProdImageUrlInput('');
+      setProdVideos([]);
+      setProdVideoUrlInput('');
       setProdSku('');
       setProdStock('15');
       setProdAvailableSizes([]);
@@ -1312,6 +1443,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         rating: productInput.rating,
         imageUrl: finalImages[0] || '',
         ...(finalImages.length > 0 ? { imageUrls: finalImages } : {}),
+        ...(finalVideos.length > 0 ? { videoUrl: finalVideos[0], videoUrls: finalVideos } : {}),
         category: productInput.category,
         sku: productInput.sku,
         stock: Math.max(0, productInput.stock),
@@ -1339,6 +1471,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         },
       });
       resetProductForm();
+      setLastPublishedProductName(localProd.name);
       notify(tr('Producto guardado localmente en Modo Offline. Se sincronizará automáticamente al volver internet.', 'Product saved locally in Offline Mode. It will sync automatically when back online.', '商品已本地保存（离线模式）。恢复网络后将自动同步。'));
     };
 
@@ -1349,6 +1482,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
 
     setIsBusy(true);
     try {
+      const savedName = productInput.name.trim() || tr('Producto', 'Product', '商品');
       await saveStoreProduct(
         activeStore.id,
         user.uid,
@@ -1356,7 +1490,20 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         editingProduct || undefined
       );
       resetProductForm();
-      notify(tr('Producto guardado en el catálogo de tu tienda.', 'Product saved to your store catalog.', '商品已保存至您的店铺目录。'));
+      setLastPublishedProductName(savedName);
+      notify(
+        activeStore.status === 'active'
+          ? tr(
+              `"${savedName}" ya está publicado y visible en la sección donde los clientes eligen productos.`,
+              `"${savedName}" is now published and visible where customers browse and select products.`,
+              `“${savedName}”已发布，顾客现在即可在商品选购区查看。`
+            )
+          : tr(
+              'Producto guardado en el catálogo. Cuando tu tienda esté activa, aparecerá en la vista pública.',
+              'Product saved to catalog. Once your store is active, it will appear in the public storefront.',
+              '商品已保存至目录。店铺激活后将自动显示在公开商店中。'
+            )
+      );
     } catch (err) {
       if (isNetworkOrOfflineError(err)) {
         saveProductLocally();
@@ -1382,6 +1529,8 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         setProdRating('5');
         setProdImages([]);
         setProdImageUrlInput('');
+        setProdVideos([]);
+        setProdVideoUrlInput('');
         setProdSku('');
         setProdStock('15');
         setProdAvailableSizes([]);
@@ -2975,78 +3124,115 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
         );
       })()}
 
-      {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-cyan-400/15 pb-3">
-        {[
-          { id: 'billing', label: t.merchant.tabBilling, icon: CreditCard },
+      {/* Navigation Tabs (Organized by category with visible lateral scrollbar, arrows & quick-jump) */}
+      <ScrollableTabsBar
+        activeId={activeTab}
+        onSelect={(id) => setActiveTab(id as typeof activeTab)}
+        ariaLabel={tr('Secciones de mi tienda', 'Store sections', '店铺功能导航')}
+        quickSelectLabel={tr('Ir a sección', 'Go to section', '快速跳转')}
+        allGroupsLabel={tr('Todas', 'All', '全部')}
+        showGroupFilter
+        showQuickSelect
+        items={[
           {
-            id: 'payment_methods',
-            label: `${tr('Cobros de Mi Tienda', 'My Store Collections', '店铺收款方式')} (${storePaymentMethods.filter((m) => m.isActive).length})`,
-            icon: Wallet,
+            id: 'orders',
+            label: t.merchant.tabOrders,
+            badge: orders.length,
+            badgeVariant: orders.filter((o) => o.status === 'pending').length > 0 ? 'danger' : 'neutral',
+            icon: ShoppingBag,
+            group: tr('Ventas y Cobros', 'Sales & Billing', '销售与收款'),
           },
-          { id: 'catalog', label: `${t.merchant.tabCatalog} (${products.length})`, icon: Package },
-          { id: 'orders', label: `${t.merchant.tabOrders} (${orders.length})`, icon: ShoppingBag },
+          {
+            id: 'catalog',
+            label: t.merchant.tabCatalog,
+            badge: products.length,
+            icon: Package,
+            group: tr('Ventas y Cobros', 'Sales & Billing', '销售与收款'),
+          },
           {
             id: 'operations',
-            label: `${tr('Control Operativo', 'Control Center', '运营控制')} (${
+            label: tr('Control Operativo', 'Control Center', '运营控制'),
+            badge:
               orders.filter((o) => o.status !== 'completed' && o.status !== 'cancelled').length +
               customerRequests.filter((r) => r.status === 'pending' || r.status === 'in_progress').length +
-              pendingUsers.filter((u) => u.status === 'pending').length
-            })`,
+              pendingUsers.filter((u) => u.status === 'pending').length,
+            badgeVariant: 'accent',
             icon: ClipboardList,
+            group: tr('Ventas y Cobros', 'Sales & Billing', '销售与收款'),
+          },
+          {
+            id: 'payment_methods',
+            label: tr('Cobros de Mi Tienda', 'My Store Collections', '店铺收款方式'),
+            badge: storePaymentMethods.filter((m) => m.isActive).length,
+            icon: Wallet,
+            group: tr('Ventas y Cobros', 'Sales & Billing', '销售与收款'),
+          },
+          {
+            id: 'billing',
+            label: t.merchant.tabBilling,
+            icon: CreditCard,
+            group: tr('Ventas y Cobros', 'Sales & Billing', '销售与收款'),
           },
           {
             id: 'team',
             label: tr('Equipo y Roles', 'Team & RBAC', '团队与权限'),
             icon: Users,
+            group: tr('Equipo y Expansión', 'Team & Growth', '团队与扩展'),
           },
           {
             id: 'branches',
-            label: `${tr('Sucursales', 'Branches', '多门店')} (${storeBranches.length})`,
+            label: tr('Sucursales', 'Branches', '多门店'),
+            badge: storeBranches.length,
             icon: Building2,
+            group: tr('Equipo y Expansión', 'Team & Growth', '团队与扩展'),
           },
           {
             id: 'promos',
             label: tr('Promos y Reseñas', 'Promos & Reviews', '促销与评价'),
             icon: Tag,
+            group: tr('Equipo y Expansión', 'Team & Growth', '团队与扩展'),
+          },
+          {
+            id: 'referrals',
+            label: t.merchant.tabReferrals,
+            badge: availableCoupons.length,
+            icon: Gift,
+            group: tr('Equipo y Expansión', 'Team & Growth', '团队与扩展'),
           },
           {
             id: 'integrations',
             label: tr('Dominio, API y Respaldo', 'Domain & API', '域名与接口'),
             icon: Webhook,
-          },
-          {
-            id: 'referrals',
-            label: `${t.merchant.tabReferrals} (${availableCoupons.length})`,
-            icon: Gift,
+            group: tr('Sistema y Ajustes', 'System & Settings', '系统与设置'),
           },
           {
             id: 'inbox',
-            label: `${t.merchant.tabInbox} (${inboxMessages.filter((m) => !m.isRead).length})`,
+            label: t.merchant.tabInbox,
+            badge: inboxMessages.filter((m) => !m.isRead).length,
+            badgeVariant: inboxMessages.some((m) => !m.isRead) ? 'danger' : 'neutral',
             icon: Mail,
+            group: tr('Sistema y Ajustes', 'System & Settings', '系统与设置'),
           },
-          { id: 'vector', label: tr('Asistente Vector', 'Vector Assistant', 'Vector 助手'), icon: Compass },
-          { id: 'email_smtp', label: tr('SMTP / Alertas', 'SMTP / Alerts', 'SMTP / 提醒'), icon: Server },
-          { id: 'settings', label: t.merchant.tabSettings, icon: Store },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as typeof activeTab)}
-              className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all min-h-[44px] whitespace-nowrap shrink-0 ${
-                active
-                  ? 'aurora-nav-active text-slate-100'
-                  : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+          {
+            id: 'vector',
+            label: tr('Asistente Vector', 'Vector Assistant', 'Vector 助手'),
+            icon: Compass,
+            group: tr('Sistema y Ajustes', 'System & Settings', '系统与设置'),
+          },
+          {
+            id: 'email_smtp',
+            label: tr('SMTP / Alertas', 'SMTP / Alerts', 'SMTP / 提醒'),
+            icon: Server,
+            group: tr('Sistema y Ajustes', 'System & Settings', '系统与设置'),
+          },
+          {
+            id: 'settings',
+            label: t.merchant.tabSettings,
+            icon: Store,
+            group: tr('Sistema y Ajustes', 'System & Settings', '系统与设置'),
+          },
+        ]}
+      />
 
       {/* TAB 1: BILLING / SUBSCRIPTION PURCHASE */}
       {activeTab === 'billing' && (
@@ -3699,13 +3885,33 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onOpenCatalogWeb) {
+                      onOpenCatalogWeb(activeStore.slug || activeStore.id);
+                    } else {
+                      onOpenStorefront(activeStore.slug || activeStore.id);
+                    }
+                  }}
+                  disabled={activeStore.status !== 'active'}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[40px] transition-colors cursor-pointer"
+                  title={
+                    activeStore.status === 'active'
+                      ? tr('Abrir tienda pública donde los clientes eligen productos', 'Open public storefront where customers select products', '打开顾客选购商品的公开商店')
+                      : tr('Activa tu tienda para que sea visible públicamente', 'Activate your store to make it publicly visible', '请先激活店铺以公开展示')
+                  }
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tr('Ver en tienda', 'View in store', '在商店中查看')}</span>
+                </button>
                 {(activeStore.warehousePosEnabled || billing.warehousePosEnabled) && onOpenWarehouseApp && (
                   <button
                     type="button"
                     onClick={() => onOpenWarehouseApp(activeStore.id)}
-                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-violet-500/20 hover:from-cyan-500/30 hover:to-violet-500/30 border border-cyan-400/40 text-xs font-bold text-cyan-200 flex items-center gap-1.5 transition-all"
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-500/20 to-violet-500/20 hover:from-cyan-500/30 hover:to-violet-500/30 border border-cyan-400/40 text-xs font-bold text-cyan-200 flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[40px] transition-all cursor-pointer"
                   >
-                    <Package className="w-3.5 h-3.5" />
+                    <Package className="w-3.5 h-3.5 shrink-0" />
                     <span>{tr('Llenar desde Almacén', 'Fill from Warehouse', '从仓库导入商品')}</span>
                   </button>
                 )}
@@ -3743,6 +3949,58 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                 </label>
               </div>
             </div>
+
+            {activeStore.status !== 'active' && (
+              <div className="aurora-glass-deep border border-amber-400/40 bg-amber-500/10 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-amber-200">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                <span>
+                  {tr(
+                    'Tu tienda aún no está activa públicamente. Los productos que guardes aquí se mostrarán en la sección donde los usuarios eligen productos tan pronto tu suscripción esté aprobada.',
+                    'Your store is not yet publicly active. Products you save here will appear where customers browse and select products as soon as your subscription is approved.',
+                    '您的店铺尚未公开激活。订阅审核通过后，您在此保存的商品将立即显示在顾客选购区。'
+                  )}
+                </span>
+              </div>
+            )}
+
+            {lastPublishedProductName && activeStore.status === 'active' && (
+              <div className="aurora-glass-deep border border-emerald-400/40 bg-emerald-500/10 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-emerald-100">
+                <div className="flex items-center gap-2 min-w-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-300" />
+                  <span className="truncate">
+                    {tr(
+                      `"${lastPublishedProductName}" ya está publicado en tu catálogo público.`,
+                      `"${lastPublishedProductName}" is now live in your public catalog.`,
+                      `“${lastPublishedProductName}”已上线至您的公开目录。`
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onOpenCatalogWeb) {
+                        onOpenCatalogWeb(activeStore.slug || activeStore.id);
+                      } else {
+                        onOpenStorefront(activeStore.slug || activeStore.id);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{tr('Ver en tienda', 'View in store', '在商店中查看')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLastPublishedProductName(null)}
+                    className="p-1 rounded-lg hover:bg-white/10 text-emerald-200 cursor-pointer"
+                    aria-label={t.common.close}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {importPreview.length > 0 && (
               <div className="aurora-glass-deep border border-cyan-400/35 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3997,6 +4255,151 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                 )}
               </div>
 
+              {/* Product Videos Upload & Link Section */}
+              <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] text-slate-300 font-medium flex items-center gap-1.5">
+                    <Film className="w-3.5 h-3.5 text-violet-400" />
+                    <span>{tr('Videos del producto (Opcional)', 'Product videos (Optional)', '商品视频（可选）')}</span>
+                  </label>
+                  <span className="text-[10px] font-mono text-violet-300">
+                    {prodVideos.length} / {MAX_PRODUCT_VIDEOS}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <label className="aurora-btn-secondary px-3 py-2 rounded-xl text-xs text-slate-100 cursor-pointer shrink-0 flex items-center gap-1.5 whitespace-nowrap">
+                    <Upload className="w-3.5 h-3.5 text-violet-300" />
+                    <span>
+                      {isUploadingProdVideos
+                        ? tr('Subiendo...', 'Uploading...', '上传中...')
+                        : tr('Subir video', 'Upload video', '上传视频')}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
+                      multiple
+                      disabled={isUploadingProdVideos || prodVideos.length >= MAX_PRODUCT_VIDEOS}
+                      onChange={handleUploadProductVideo}
+                      className="hidden"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={prodVideoUrlInput}
+                    onChange={(e) => setProdVideoUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddProductVideoUrl();
+                      }
+                    }}
+                    placeholder={tr('YouTube, Vimeo o URL .mp4', 'YouTube, Vimeo or .mp4 URL', 'YouTube、Vimeo 或 .mp4 链接')}
+                    className="aurora-input flex-1 min-w-[140px] px-3 py-2 rounded-xl text-xs text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddProductVideoUrl}
+                    disabled={!prodVideoUrlInput.trim() || prodVideos.length >= MAX_PRODUCT_VIDEOS}
+                    className="aurora-btn-secondary px-3 py-2 rounded-xl text-xs text-violet-300 font-semibold shrink-0 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                  >
+                    + {tr('Agregar', 'Add', '添加')}
+                  </button>
+                </div>
+
+                <p className="text-[10px] text-slate-400">
+                  {tr(
+                    `Sube videos MP4/WebM/MOV (máx. 25 MB c/u) o pega enlaces de YouTube, Vimeo o video directo (hasta ${MAX_PRODUCT_VIDEOS}).`,
+                    `Upload MP4/WebM/MOV videos (max 25 MB each) or paste YouTube, Vimeo, or direct video links (up to ${MAX_PRODUCT_VIDEOS}).`,
+                    `可上传 MP4/WebM/MOV 视频（单个不超过 25 MB）或粘贴 YouTube、Vimeo 与直链视频（最多 ${MAX_PRODUCT_VIDEOS} 个）。`
+                  )}
+                </p>
+
+                {prodVideos.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                    {prodVideos.map((vidSrc, vidIdx) => {
+                      const parsed = parseProductVideoSource(vidSrc);
+                      const thumbUrl = parsed && parsed.kind === 'youtube' ? parsed.thumbnailUrl : undefined;
+                      return (
+                        <div
+                          key={`${vidIdx}-${vidSrc.slice(0, 28)}`}
+                          className="relative group rounded-xl overflow-hidden border border-violet-400/35 bg-[#0B0F1E]/90 aspect-video flex items-center justify-center"
+                        >
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={`${prodName || 'Video'} ${vidIdx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover opacity-80"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center justify-center gap-1 text-violet-300/90 px-1 text-center">
+                              <Film className="w-4 h-4" />
+                              <span className="text-[9px] font-mono truncate max-w-full">
+                                {parsed?.label || 'Video'}
+                              </span>
+                            </div>
+                          )}
+                          <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                            <span className="w-6 h-6 rounded-full bg-[#0B0F1E]/85 border border-violet-400/60 text-violet-200 flex items-center justify-center">
+                              <Play className="w-3 h-3 fill-current ml-0.5" />
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProdVideos((prev) => prev.filter((_, i) => i !== vidIdx))
+                            }
+                            title={tr('Eliminar video', 'Remove video', '删除视频')}
+                            aria-label={tr('Eliminar video', 'Remove video', '删除视频')}
+                            className="absolute top-1 right-1 w-5 h-5 rounded-md bg-rose-950/90 hover:bg-rose-800 border border-rose-400/40 text-rose-200 flex items-center justify-center cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                          <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-[#0B0F1E]/95 to-transparent flex items-center justify-between gap-1">
+                            <button
+                              type="button"
+                              disabled={vidIdx === 0}
+                              onClick={() =>
+                                setProdVideos((prev) => {
+                                  if (vidIdx === 0) return prev;
+                                  const copy = [...prev];
+                                  [copy[vidIdx - 1], copy[vidIdx]] = [copy[vidIdx], copy[vidIdx - 1]];
+                                  return copy;
+                                })
+                              }
+                              title={tr('Mover izquierda', 'Move left', '左移')}
+                              className="w-5 h-5 rounded bg-[#141A33]/90 text-slate-200 disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                            >
+                              <ChevronLeft className="w-3 h-3" />
+                            </button>
+                            <span className="text-[9px] font-mono text-violet-200 font-bold">
+                              #{vidIdx + 1}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={vidIdx === prodVideos.length - 1}
+                              onClick={() =>
+                                setProdVideos((prev) => {
+                                  if (vidIdx >= prev.length - 1) return prev;
+                                  const copy = [...prev];
+                                  [copy[vidIdx], copy[vidIdx + 1]] = [copy[vidIdx + 1], copy[vidIdx]];
+                                  return copy;
+                                })
+                              }
+                              title={tr('Mover derecha', 'Move right', '右移')}
+                              className="w-5 h-5 rounded bg-[#141A33]/90 text-slate-200 disabled:opacity-30 flex items-center justify-center cursor-pointer"
+                            >
+                              <ChevronRight className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* Flash Offer, Wholesale Tier & Physical Branch Assignment */}
               <div className="pt-2 border-t border-cyan-400/15 space-y-2.5">
                 <div className="text-[11px] font-semibold text-cyan-300">
@@ -4097,6 +4500,8 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                       setProdCost('');
                       setProdImages([]);
                       setProdImageUrlInput('');
+                      setProdVideos([]);
+                      setProdVideoUrlInput('');
                       setProdSku('');
                       setProdStock('15');
                       setProdAvailableSizes([]);
@@ -4109,7 +4514,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                 )}
                 <button
                   type="submit"
-                  disabled={isBusy || isUploadingProdPhotos}
+                  disabled={isBusy || isUploadingProdPhotos || isUploadingProdVideos}
                   className="aurora-btn-primary flex-1 py-2.5 rounded-xl font-bold text-xs min-h-[40px]"
                 >
                   {editingProduct ? t.merchant.updateProduct : t.merchant.saveProduct}
@@ -4118,7 +4523,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
             </form>
 
             {/* Product List */}
-            <div className="lg:col-span-7 min-w-0 space-y-3">
+            <div className="lg:col-span-7 min-w-0 space-y-3 max-h-[72vh] aurora-scroll-y">
               {products.length === 0 ? (
                 <div className="aurora-card rounded-2xl p-8 text-center text-xs text-slate-400">
                   {t.merchant.noProductsYet}
@@ -4127,6 +4532,9 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                 products.map((prod) => {
                   const pSizes = normalizeSizeList(prod.availableSizes);
                   const prodGallery = getProductImages(prod);
+                  const prodVidList = getProductVideos(prod);
+                  const firstVidParsed = prodVidList[0] ? parseProductVideoSource(prodVidList[0]) : null;
+                  const fallbackVidThumb = firstVidParsed && firstVidParsed.kind === 'youtube' ? firstVidParsed.thumbnailUrl : undefined;
                   return (
                     <div
                       key={prod.id}
@@ -4141,8 +4549,25 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
+                          ) : fallbackVidThumb ? (
+                            <img
+                              src={fallbackVidThumb}
+                              alt={prod.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : prodVidList.length > 0 ? (
+                            <Film className="w-5 h-5 text-violet-300" />
                           ) : (
                             <Package className="w-5 h-5 text-slate-500" />
+                          )}
+                          {prodVidList.length > 0 && (
+                            <span
+                              className="absolute top-0.5 left-0.5 w-4 h-4 rounded bg-violet-950/90 border border-violet-400/50 text-violet-200 flex items-center justify-center"
+                              title={tr('Incluye video', 'Includes video', '包含视频')}
+                            >
+                              <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+                            </span>
                           )}
                           {prodGallery.length > 1 && (
                             <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-[#0B0F1E]/90 text-[9px] font-mono font-bold text-cyan-300 border border-cyan-400/35">
@@ -4174,6 +4599,15 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                                 </span>
                               </>
                             )}
+                            {prodVidList.length > 0 && (
+                              <>
+                                <span className="text-slate-500">·</span>
+                                <span className="font-mono text-violet-300/95 inline-flex items-center gap-1">
+                                  <Film className="w-3 h-3" />
+                                  {prodVidList.length} {prodVidList.length === 1 ? 'video' : 'videos'}
+                                </span>
+                              </>
+                            )}
                             {pSizes.length > 0 && (
                               <>
                                 <span className="text-slate-500">·</span>
@@ -4187,6 +4621,23 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {activeStore.status === 'active' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onOpenCatalogWeb) {
+                                onOpenCatalogWeb(activeStore.slug || activeStore.id);
+                              } else {
+                                onOpenStorefront(activeStore.slug || activeStore.id);
+                              }
+                            }}
+                            className="aurora-btn-secondary p-2 rounded-lg text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                            title={tr('Ver en tienda', 'View in store', '在商店中查看')}
+                            aria-label={tr('Ver en tienda', 'View in store', '在商店中查看')}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           onClick={() => {
                             setEditingProduct(prod);
@@ -4202,6 +4653,8 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
                             setProdRating(String(prod.rating));
                             setProdImages(getProductImages(prod));
                             setProdImageUrlInput('');
+                            setProdVideos(getProductVideos(prod));
+                            setProdVideoUrlInput('');
                             setProdCategory(prod.category || 'General');
                             setProdSku(prod.sku || '');
                             setProdStock(String(prod.stock));
@@ -4351,7 +4804,7 @@ export const MerchantPortal: React.FC<MerchantPortalProps> = ({
             </div>
 
             {/* Orders & Invoices List */}
-            <div className="space-y-3">
+            <div className="space-y-3 max-h-[68vh] aurora-scroll-y">
               {orders.length === 0 ? (
                 <div className="aurora-card rounded-2xl p-8 text-center text-xs text-slate-400">
                   {t.merchant.noOrdersYet}

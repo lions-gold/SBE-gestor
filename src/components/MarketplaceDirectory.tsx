@@ -26,6 +26,8 @@ import {
   Wallet,
   Globe,
   Video,
+  Film,
+  Play,
   QrCode,
   Maximize2,
   ExternalLink,
@@ -55,11 +57,13 @@ import {
   createStoreOrderInCloud,
   fetchStoreByIdOrSlug,
   getProductImages,
+  getProductVideos,
   signInWithGoogleAccount,
   subscribeActiveStores,
   subscribePublicStorePaymentMethods,
   subscribePublicStoreProducts,
 } from '../services/saasService';
+import { parseProductVideoSource } from '../utils/productMedia';
 import {
   incrementPromoCouponUsage,
   requestCourierShippingQuote,
@@ -515,7 +519,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
 
   const filteredProducts = useMemo(() => {
     const q = productQuery.trim().toLowerCase();
-    return products.filter((p) => {
+    const list = products.filter((p) => {
       if (wishlistOnly && !storeWishlistProductIds.has(p.id)) {
         return false;
       }
@@ -539,6 +543,26 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
         localizedCat.includes(q) ||
         normalizeSizeList(p.availableSizes).some((s) => s.toLowerCase().includes(q))
       );
+    });
+    const toTimeMs = (val: unknown): number => {
+      if (!val) return 0;
+      if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+      if (typeof val === 'string') {
+        const ms = Date.parse(val);
+        return Number.isFinite(ms) ? ms : 0;
+      }
+      if (val instanceof Date) return val.getTime() || 0;
+      if (typeof val === 'object' && val !== null) {
+        const maybeTs = val as { toMillis?: () => number; seconds?: number };
+        if (typeof maybeTs.toMillis === 'function') return maybeTs.toMillis() || 0;
+        if (typeof maybeTs.seconds === 'number') return maybeTs.seconds * 1000;
+      }
+      return 0;
+    };
+    return [...list].sort((a, b) => {
+      const ta = toTimeMs(a.updatedAt ?? a.createdAt);
+      const tb = toTimeMs(b.updatedAt ?? b.createdAt);
+      return tb - ta;
     });
   }, [products, productQuery, productCategoryFilter, productSizeFilter, wishlistOnly, storeWishlistProductIds, lang]);
 
@@ -1704,15 +1728,15 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
           </div>
 
           {productCategories.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-[11px] font-medium text-slate-500 mr-1 inline-flex items-center gap-1">
-                <Tag className="w-3 h-3" />
+            <div className="flex items-center gap-1.5 pt-1 aurora-scroll-x max-w-full">
+              <span className="text-[11px] font-medium text-slate-500 mr-1 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                <Tag className="w-3 h-3 shrink-0" />
                 {tr('Categoría:', 'Category:', '分类:')}
               </span>
               <button
                 type="button"
                 onClick={() => setProductCategoryFilter('all')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors min-h-[34px] cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors min-h-[34px] whitespace-nowrap shrink-0 cursor-pointer ${
                   productCategoryFilter === 'all'
                     ? 'aurora-btn-primary'
                     : 'aurora-btn-secondary'
@@ -1725,7 +1749,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                   key={cat}
                   type="button"
                   onClick={() => setProductCategoryFilter(cat)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors min-h-[34px] cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-colors min-h-[34px] whitespace-nowrap shrink-0 cursor-pointer ${
                     productCategoryFilter.toLowerCase() === cat.toLowerCase()
                       ? 'aurora-btn-primary font-semibold'
                       : 'aurora-btn-secondary'
@@ -1738,15 +1762,15 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
           )}
 
           {availableStoreSizes.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.06]">
-              <span className="text-[11px] font-medium text-[#22D3EE] mr-1 inline-flex items-center gap-1">
-                <Ruler className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-1.5 pt-1 border-t border-white/[0.06] aurora-scroll-x max-w-full">
+              <span className="text-[11px] font-medium text-[#22D3EE] mr-1 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                <Ruler className="w-3.5 h-3.5 shrink-0" />
                 {tr('Filtrar por Talla:', 'Filter by Size:', '按尺码筛选:')}
               </span>
               <button
                 type="button"
                 onClick={() => setProductSizeFilter('all')}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-mono font-semibold transition-colors min-h-[32px] cursor-pointer ${
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-mono font-semibold transition-colors min-h-[32px] whitespace-nowrap shrink-0 cursor-pointer ${
                   productSizeFilter === 'all'
                     ? 'aurora-btn-primary'
                     : 'aurora-btn-secondary'
@@ -1759,7 +1783,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                   key={size}
                   type="button"
                   onClick={() => setProductSizeFilter(size)}
-                  className={`px-2.5 py-1 rounded-xl text-[11px] font-mono font-semibold transition-colors min-h-[32px] min-w-[36px] cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-mono font-semibold transition-colors min-h-[32px] min-w-[36px] whitespace-nowrap shrink-0 cursor-pointer ${
                     productSizeFilter.toLowerCase() === size.toLowerCase()
                       ? 'aurora-btn-primary'
                       : 'aurora-btn-secondary'
@@ -1793,14 +1817,24 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
               const remainingStock =
                 product.stock > 0 ? Math.max(0, product.stock - qtyInCart) : 0;
               const productImages = getProductImages(product);
+              const productVideos = getProductVideos(product);
+              const firstVideoParsed = productVideos[0]
+                ? parseProductVideoSource(productVideos[0])
+                : null;
+              const fallbackVideoThumb =
+                firstVideoParsed && firstVideoParsed.kind === 'youtube'
+                  ? firstVideoParsed.thumbnailUrl
+                  : '';
               const cardImgIdx =
                 productImages.length > 0
                   ? Math.min(cardImageIndexByProduct[product.id] ?? 0, productImages.length - 1)
                   : 0;
               const cardImgSrc = productImages[cardImgIdx] || '';
 
-              const openProductQuickView = () => {
-                setQuickViewImageIndex(cardImgIdx);
+              const openProductQuickView = (initialSlide?: number) => {
+                setQuickViewImageIndex(
+                  typeof initialSlide === 'number' ? initialSlide : cardImgIdx
+                );
                 setQuickViewProduct(product);
               };
 
@@ -1810,7 +1844,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                   className="aurora-card aurora-enter rounded-2xl overflow-hidden flex flex-col transition-all duration-200 group"
                 >
                   <div
-                    onClick={openProductQuickView}
+                    onClick={() => openProductQuickView()}
                     className="aspect-[4/3] bg-[#0B0F1E]/75 relative overflow-hidden flex items-center justify-center cursor-pointer"
                   >
                     {cardImgSrc && !failedImageKeys[`prod-${product.id}-${cardImgIdx}`] ? (
@@ -1826,6 +1860,22 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                         }
                         className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500"
                       />
+                    ) : fallbackVideoThumb ? (
+                      <img
+                        src={fallbackVideoThumb}
+                        alt={product.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500 opacity-90"
+                      />
+                    ) : productVideos.length > 0 ? (
+                      <div className="flex flex-col items-center justify-center gap-2 text-violet-300">
+                        <span className="w-12 h-12 rounded-full bg-violet-500/20 border border-violet-400/50 flex items-center justify-center">
+                          <Play className="w-5 h-5 fill-current ml-0.5" />
+                        </span>
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-violet-200">
+                          {productVideos.length} {productVideos.length === 1 ? 'Video' : 'Videos'}
+                        </span>
+                      </div>
                     ) : (
                       <div className="flex flex-col items-center justify-center gap-1.5 text-slate-500">
                         <Package className="w-11 h-11 text-[#22D3EE]/45" />
@@ -1838,6 +1888,23 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                       <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-md bg-[#0B0F1E]/85 backdrop-blur-md border border-[#22D3EE]/25 text-[10px] font-semibold text-[#22D3EE]">
                         {translateCategoryLabel(product.category, lang)}
                       </span>
+                    )}
+                    {productVideos.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openProductQuickView(productImages.length);
+                        }}
+                        className="absolute bottom-2.5 left-2.5 px-2 py-1 rounded-md bg-[#0B0F1E]/90 hover:bg-violet-600/85 backdrop-blur-md border border-violet-400/55 text-[10px] font-semibold text-violet-100 flex items-center gap-1 transition-colors cursor-pointer z-10"
+                        title={tr('Ver video del producto', 'Watch product video', '观看商品视频')}
+                        aria-label={tr('Ver video del producto', 'Watch product video', '观看商品视频')}
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>
+                          {productVideos.length > 1 ? `${productVideos.length} Videos` : 'Video'}
+                        </span>
+                      </button>
                     )}
                     {productImages.length > 1 && (
                       <>
@@ -1941,7 +2008,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                         ) : null}
                       </div>
                       <h3
-                        onClick={openProductQuickView}
+                        onClick={() => openProductQuickView()}
                         className="text-sm font-bold text-[#F1F5F9] group-hover:text-[#22D3EE] transition-colors line-clamp-2 font-display cursor-pointer"
                       >
                         {product.name}
@@ -2073,25 +2140,52 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
         {/* Quick View PDP Modal */}
         {quickViewProduct && (() => {
           const qvImages = getProductImages(quickViewProduct);
+          const qvVideos = getProductVideos(quickViewProduct)
+            .map((vSrc) => ({ src: vSrc, parsed: parseProductVideoSource(vSrc) }))
+            .filter((item): item is { src: string; parsed: NonNullable<ReturnType<typeof parseProductVideoSource>> } => Boolean(item.parsed));
+          const qvMediaSlides = [
+            ...qvImages.map((src) => ({ kind: 'image' as const, src })),
+            ...qvVideos.map((v) => ({ kind: 'video' as const, src: v.src, parsed: v.parsed })),
+          ];
           const qvActiveIdx =
-            qvImages.length > 0 ? Math.min(quickViewImageIndex, qvImages.length - 1) : 0;
-          const qvCurrentSrc = qvImages[qvActiveIdx] || '';
+            qvMediaSlides.length > 0 ? Math.min(quickViewImageIndex, qvMediaSlides.length - 1) : 0;
+          const qvActiveSlide = qvMediaSlides[qvActiveIdx];
           return (
           <div
             className="fixed inset-0 z-[75] bg-[#0B0F1E]/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
             onClick={() => setQuickViewProduct(null)}
           >
             <div
-              className="w-full max-w-3xl aurora-glass-deep aurora-enter border border-[#22D3EE]/30 rounded-2xl overflow-hidden shadow-2xl my-auto max-h-[92dvh] overflow-y-auto"
+              className="w-full max-w-3xl aurora-glass-deep aurora-enter border border-[#22D3EE]/30 rounded-2xl overflow-hidden shadow-2xl my-auto max-h-[92dvh] aurora-scroll-y"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="grid grid-cols-1 md:grid-cols-12">
                 <div className="md:col-span-5 bg-[#0B0F1E]/80 flex flex-col">
-                  <div className="relative aspect-[4/3] md:aspect-auto md:flex-1 md:min-h-[300px] flex items-center justify-center overflow-hidden">
-                    {qvCurrentSrc && !failedImageKeys[`prod-${quickViewProduct.id}-${qvActiveIdx}`] ? (
+                  <div className="relative aspect-[4/3] md:aspect-auto md:flex-1 md:min-h-[300px] flex items-center justify-center overflow-hidden bg-black/50">
+                    {qvActiveSlide?.kind === 'video' ? (
+                      qvActiveSlide.parsed.kind === 'direct' ? (
+                        <video
+                          key={qvActiveSlide.src}
+                          src={qvActiveSlide.parsed.src}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-full object-contain bg-black"
+                        />
+                      ) : (
+                        <iframe
+                          key={qvActiveSlide.src}
+                          src={qvActiveSlide.parsed.embedUrl}
+                          title={`${quickViewProduct.name} video`}
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                          className="w-full h-full border-0 bg-black"
+                        />
+                      )
+                    ) : qvActiveSlide?.kind === 'image' && !failedImageKeys[`prod-${quickViewProduct.id}-${qvActiveIdx}`] ? (
                       <img
-                        src={qvCurrentSrc}
-                        alt={`${quickViewProduct.name} (${qvActiveIdx + 1}/${qvImages.length})`}
+                        src={qvActiveSlide.src}
+                        alt={`${quickViewProduct.name} (${qvActiveIdx + 1}/${qvMediaSlides.length})`}
                         referrerPolicy="no-referrer"
                         onError={() =>
                           setFailedImageKeys((prev) => ({
@@ -2104,58 +2198,94 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                     ) : (
                       <Package className="w-14 h-14 text-[#22D3EE]/45" />
                     )}
-                    {qvImages.length > 1 && (
+                    {qvMediaSlides.length > 1 && (
                       <>
                         <button
                           type="button"
                           onClick={() =>
                             setQuickViewImageIndex(
-                              (qvActiveIdx - 1 + qvImages.length) % qvImages.length
+                              (qvActiveIdx - 1 + qvMediaSlides.length) % qvMediaSlides.length
                             )
                           }
-                          className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0B0F1E]/85 backdrop-blur-md border border-white/15 hover:border-[#22D3EE]/60 text-slate-100 flex items-center justify-center cursor-pointer"
-                          aria-label={tr('Foto anterior', 'Previous photo', '上一张')}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0B0F1E]/85 backdrop-blur-md border border-white/15 hover:border-[#22D3EE]/60 text-slate-100 flex items-center justify-center cursor-pointer z-10"
+                          aria-label={tr('Anterior', 'Previous', '上一个')}
                         >
                           <ChevronLeft className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() =>
-                            setQuickViewImageIndex((qvActiveIdx + 1) % qvImages.length)
+                            setQuickViewImageIndex((qvActiveIdx + 1) % qvMediaSlides.length)
                           }
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0B0F1E]/85 backdrop-blur-md border border-white/15 hover:border-[#22D3EE]/60 text-slate-100 flex items-center justify-center cursor-pointer"
-                          aria-label={tr('Siguiente foto', 'Next photo', '下一张')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-[#0B0F1E]/85 backdrop-blur-md border border-white/15 hover:border-[#22D3EE]/60 text-slate-100 flex items-center justify-center cursor-pointer z-10"
+                          aria-label={tr('Siguiente', 'Next', '下一个')}
                         >
                           <ChevronRight className="w-4 h-4" />
                         </button>
-                        <span className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#0B0F1E]/90 border border-white/15 text-[11px] font-mono text-slate-100 tabular-nums">
-                          {qvActiveIdx + 1} / {qvImages.length}
+                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-[#0B0F1E]/90 border border-white/15 text-[11px] font-mono text-slate-100 tabular-nums pointer-events-none">
+                          {qvActiveIdx + 1} / {qvMediaSlides.length}
                         </span>
                       </>
                     )}
                   </div>
-                  {qvImages.length > 1 && (
-                    <div className="p-2.5 bg-[#0B0F1E]/95 border-t border-white/[0.08] flex items-center gap-2 overflow-x-auto">
-                      {qvImages.map((thumbSrc, thumbIdx) => (
-                        <button
-                          key={`${thumbIdx}-${thumbSrc.slice(0, 24)}`}
-                          type="button"
-                          onClick={() => setQuickViewImageIndex(thumbIdx)}
-                          className={`w-12 h-12 rounded-lg overflow-hidden shrink-0 border transition-all cursor-pointer ${
-                            thumbIdx === qvActiveIdx
-                              ? 'ring-2 ring-[#22D3EE] border-[#22D3EE] opacity-100'
-                              : 'border-white/15 opacity-60 hover:opacity-100'
-                          }`}
-                          aria-label={`${tr('Ver foto', 'View photo', '查看图片')} ${thumbIdx + 1}`}
-                        >
-                          <img
-                            src={thumbSrc}
-                            alt={`${quickViewProduct.name} ${thumbIdx + 1}`}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        </button>
-                      ))}
+                  {qvMediaSlides.length > 1 && (
+                    <div className="p-2.5 bg-[#0B0F1E]/95 border-t border-white/[0.08] flex items-center gap-2 aurora-scroll-x">
+                      {qvMediaSlides.map((slide, thumbIdx) => {
+                        const isSelected = thumbIdx === qvActiveIdx;
+                        if (slide.kind === 'video') {
+                          const ytThumb =
+                            slide.parsed.kind === 'youtube' ? slide.parsed.thumbnailUrl : undefined;
+                          return (
+                            <button
+                              key={`vid-${thumbIdx}-${slide.src.slice(0, 20)}`}
+                              type="button"
+                              onClick={() => setQuickViewImageIndex(thumbIdx)}
+                              className={`relative w-12 h-12 rounded-lg overflow-hidden shrink-0 border flex items-center justify-center bg-[#141A33] transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'ring-2 ring-violet-400 border-violet-400 opacity-100'
+                                  : 'border-violet-400/35 opacity-75 hover:opacity-100'
+                              }`}
+                              aria-label={`${tr('Ver video', 'Watch video', '观看视频')} ${thumbIdx + 1}`}
+                            >
+                              {ytThumb ? (
+                                <img
+                                  src={ytThumb}
+                                  alt={`Video ${thumbIdx + 1}`}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover opacity-75"
+                                />
+                              ) : (
+                                <Film className="w-4 h-4 text-violet-300" />
+                              )}
+                              <span className="absolute inset-0 flex items-center justify-center">
+                                <span className="w-5 h-5 rounded-full bg-[#0B0F1E]/85 border border-violet-400/70 text-violet-200 flex items-center justify-center">
+                                  <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <button
+                            key={`img-${thumbIdx}-${slide.src.slice(0, 20)}`}
+                            type="button"
+                            onClick={() => setQuickViewImageIndex(thumbIdx)}
+                            className={`w-12 h-12 rounded-lg overflow-hidden shrink-0 border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'ring-2 ring-[#22D3EE] border-[#22D3EE] opacity-100'
+                                : 'border-white/15 opacity-60 hover:opacity-100'
+                            }`}
+                            aria-label={`${tr('Ver foto', 'View photo', '查看图片')} ${thumbIdx + 1}`}
+                          >
+                            <img
+                              src={slide.src}
+                              alt={`${quickViewProduct.name} ${thumbIdx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -2298,7 +2428,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                       </div>
 
                       {(productReviewStatsMap[quickViewProduct.id]?.list || []).length > 0 && (
-                        <div className="space-y-2 max-h-32 overflow-y-auto pr-1">
+                        <div className="space-y-2 max-h-32 aurora-scroll-y">
                           {(productReviewStatsMap[quickViewProduct.id]?.list || []).slice(0, 8).map((rev) => (
                             <div key={rev.id} className="text-xs bg-white/[0.03] border border-white/[0.06] rounded-lg p-2 space-y-0.5">
                               <div className="flex items-center justify-between gap-2">
@@ -2393,7 +2523,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
         {/* Per-Store Shopping Cart & Custom Invoice Checkout Modal/Drawer */}
         {isCartOpen && (
           <div className="fixed inset-0 z-[70] bg-[#0B0F1E]/85 backdrop-blur-md flex justify-end">
-            <div className="w-full max-w-lg aurora-glass-deep border-l border-cyan-400/25 h-[100dvh] safe-area-top safe-area-bottom overflow-y-auto p-4 sm:p-6 space-y-5 shadow-2xl">
+            <div className="w-full max-w-lg aurora-glass-deep border-l border-cyan-400/25 h-[100dvh] safe-area-top safe-area-bottom aurora-scroll-y p-4 sm:p-6 space-y-5 shadow-2xl">
               <div className="flex items-center justify-between border-b border-cyan-400/15 pb-4 gap-2">
                 <div className="min-w-0">
                   <h2 className="text-base sm:text-lg font-semibold text-slate-100 font-display flex items-center gap-2 truncate">
@@ -3400,11 +3530,11 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
         </div>
 
         {storeCategories.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 aurora-scroll-x max-w-full">
             <button
               type="button"
               onClick={() => setStoreCategoryFilter('all')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all min-h-[38px] ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer ${
                 storeCategoryFilter === 'all'
                   ? 'aurora-btn-primary font-bold'
                   : 'aurora-card text-slate-200 hover:border-cyan-400/45'
@@ -3417,7 +3547,7 @@ export const MarketplaceDirectory: React.FC<MarketplaceDirectoryProps> = ({
                 key={cat}
                 type="button"
                 onClick={() => setStoreCategoryFilter(cat)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all min-h-[38px] ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer ${
                   storeCategoryFilter.toLowerCase() === cat.toLowerCase()
                     ? 'aurora-btn-primary font-semibold'
                     : 'aurora-card text-slate-200 hover:border-cyan-400/45'

@@ -309,6 +309,51 @@ export function getProductImages(
   return normalizeProductImagesPayload(product.imageUrl || product.image, product.imageUrls);
 }
 
+export const MAX_PRODUCT_VIDEOS = 4;
+
+export function normalizeProductVideosPayload(
+  primaryUrl?: unknown,
+  galleryUrls?: unknown
+): string[] {
+  const candidates: string[] = [];
+  const galleryList = splitImageListInput(galleryUrls);
+  const primary = typeof primaryUrl === 'string' ? primaryUrl.trim() : '';
+
+  if (galleryList.length > 0) {
+    candidates.push(...galleryList);
+    if (primary && !galleryList.includes(primary)) {
+      candidates.unshift(primary);
+    }
+  } else if (primary) {
+    candidates.push(primary);
+  }
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of candidates) {
+    const clean = raw.trim();
+    if (!clean || clean.length > 500) continue;
+    if (
+      !/^https?:\/\//i.test(clean) &&
+      !/^\/api\/media\/[a-zA-Z0-9_-]{8,96}\.(mp4|webm|mov|m4v)$/i.test(clean)
+    ) {
+      continue;
+    }
+    if (seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= MAX_PRODUCT_VIDEOS) break;
+  }
+  return out;
+}
+
+export function getProductVideos(
+  product?: { videoUrl?: string; videoUrls?: string[] } | null
+): string[] {
+  if (!product) return [];
+  return normalizeProductVideosPayload(product.videoUrl, product.videoUrls);
+}
+
 // -----------------------------------------------------------------------------
 // Super Admin & Billing Settings
 // -----------------------------------------------------------------------------
@@ -2498,6 +2543,8 @@ export interface StoreProductInput {
   reviewCount?: number;
   imageUrl?: string;
   imageUrls?: string[];
+  videoUrl?: string;
+  videoUrls?: string[];
   category?: string;
   sku?: string;
   stock: number;
@@ -2590,6 +2637,11 @@ function buildProductFirestoreDoc(
   if (cleanImages.length > 0) {
     payload.imageUrl = cleanImages[0];
     payload.imageUrls = cleanImages;
+  }
+  const cleanVideos = normalizeProductVideosPayload(input.videoUrl, input.videoUrls);
+  if (cleanVideos.length > 0) {
+    payload.videoUrl = cleanVideos[0];
+    payload.videoUrls = cleanVideos;
   }
   if (input.category && input.category.trim()) {
     payload.category = input.category.trim().slice(0, 60);
@@ -3749,6 +3801,11 @@ function buildWarehouseProductDoc(
     payload.image = cleanImages[0];
     payload.imageUrls = cleanImages;
   }
+  const cleanVideos = normalizeProductVideosPayload(product.videoUrl, product.videoUrls);
+  if (cleanVideos.length > 0) {
+    payload.videoUrl = cleanVideos[0];
+    payload.videoUrls = cleanVideos;
+  }
   if (product.description && product.description.trim()) {
     payload.description = product.description.trim().slice(0, 1000);
   }
@@ -3981,6 +4038,8 @@ export async function syncWarehouseProductToStorefront(
         rating: product.rating ?? 5,
         imageUrl: getProductImages(product)[0],
         imageUrls: getProductImages(product),
+        videoUrl: getProductVideos(product)[0],
+        videoUrls: getProductVideos(product),
         category: product.category || 'General',
         sku: product.sku,
         stock: product.stock,
@@ -4111,6 +4170,8 @@ export async function syncAllWarehouseProductsToStorefront(
           rating: prod.rating ?? 5,
           imageUrl: getProductImages(prod)[0],
           imageUrls: getProductImages(prod),
+          videoUrl: getProductVideos(prod)[0],
+          videoUrls: getProductVideos(prod),
           category: prod.category || 'General',
           sku: prod.sku,
           stock: prod.stock,

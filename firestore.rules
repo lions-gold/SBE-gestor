@@ -68,6 +68,15 @@ service cloud.firestore {
         (urls.size() < 8 || (urls[7] is string && urls[7].size() <= 150000));
     }
 
+    function isValidVideoUrlList(urls) {
+      return urls is list &&
+        urls.size() <= 4 &&
+        (urls.size() < 1 || (urls[0] is string && urls[0].size() <= 500)) &&
+        (urls.size() < 2 || (urls[1] is string && urls[1].size() <= 500)) &&
+        (urls.size() < 3 || (urls[2] is string && urls[2].size() <= 500)) &&
+        (urls.size() < 4 || (urls[3] is string && urls[3].size() <= 500));
+    }
+
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints (Anti-Update-Gap)
     // -------------------------------------------------------------------------
@@ -391,7 +400,7 @@ service cloud.firestore {
           'id', 'storeId', 'ownerUid', 'name', 'description',
           'priceUSD', 'costUSD', 'flashOfferPriceUSD', 'flashOfferEndsAt',
           'wholesaleMinQty', 'wholesalePriceUSD', 'branchId', 'branchName',
-          'rating', 'reviewCount', 'imageUrl', 'imageUrls',
+          'rating', 'reviewCount', 'imageUrl', 'imageUrls', 'videoUrl', 'videoUrls',
           'category', 'sku', 'stock', 'minStock', 'unit',
           'availableSizes', 'sizeGuide',
           'isActive', 'createdAt', 'updatedAt'
@@ -415,6 +424,8 @@ service cloud.firestore {
         (!('reviewCount' in data) || (data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 1000000)) &&
         (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 150000)) &&
         (!('imageUrls' in data) || isValidImageUrlList(data.imageUrls)) &&
+        (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 500)) &&
+        (!('videoUrls' in data) || isValidVideoUrlList(data.videoUrls)) &&
         (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
         (!('sku' in data) || (data.sku is string && data.sku.size() <= 60)) &&
         data.stock is number && data.stock >= 0 && data.stock <= 1000000 &&
@@ -834,7 +845,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'storeId', 'ownerUid', 'name', 'category', 'sku',
           'stock', 'minStock', 'costUSD', 'priceUSD', 'unit', 'barcode',
-          'image', 'imageUrls', 'description', 'rating', 'turnoverRate', 'batchNumber',
+          'image', 'imageUrls', 'videoUrl', 'videoUrls', 'description', 'rating', 'turnoverRate', 'batchNumber',
           'supplier', 'location', 'expirationDate', 'storefrontProductId',
           'availableSizes', 'sizeGuide',
           'createdAt', 'updatedAt'
@@ -855,6 +866,8 @@ service cloud.firestore {
         data.barcode is string && data.barcode.size() <= 80 &&
         (!('image' in data) || (data.image is string && data.image.size() <= 150000)) &&
         (!('imageUrls' in data) || isValidImageUrlList(data.imageUrls)) &&
+        (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 500)) &&
+        (!('videoUrls' in data) || isValidVideoUrlList(data.videoUrls)) &&
         (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
         (!('rating' in data) || (data.rating is number && data.rating >= 1 && data.rating <= 5)) &&
         (!('turnoverRate' in data) || data.turnoverRate in ['Alta', 'Media', 'Baja']) &&
@@ -1679,7 +1692,7 @@ service cloud.firestore {
                 'name', 'description', 'priceUSD', 'costUSD',
                 'flashOfferPriceUSD', 'flashOfferEndsAt', 'wholesaleMinQty', 'wholesalePriceUSD',
                 'branchId', 'branchName', 'rating',
-                'reviewCount', 'imageUrl', 'imageUrls', 'category', 'sku', 'stock',
+                'reviewCount', 'imageUrl', 'imageUrls', 'videoUrl', 'videoUrls', 'category', 'sku', 'stock',
                 'minStock', 'unit', 'availableSizes', 'sizeGuide',
                 'isActive', 'updatedAt'
               ])

@@ -42,7 +42,10 @@ import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  Film,
+  Play,
 } from 'lucide-react';
+import { auth } from '../firebase';
 import { EmailAlertConfigModal } from './EmailAlertConfigModal';
 import { AnimatedNumber } from './AnimatedNumber';
 import {
@@ -71,9 +74,17 @@ import {
 import {
   compressImageFileToDataURL,
   getProductImages,
+  getProductVideos,
   MAX_PRODUCT_IMAGES,
   MAX_PRODUCT_IMAGES_TOTAL_BYTES,
+  MAX_PRODUCT_VIDEOS,
 } from '../services/saasService';
+import {
+  isValidImageOrMediaUrl,
+  isValidProductVideoUrl,
+  parseProductVideoSource,
+  uploadProductMediaFile,
+} from '../utils/productMedia';
 import { useSubsectionTranslation } from './LanguageSettings';
 import { SizeTagBuilder } from './SizeTagBuilder';
 import { normalizeSizeList } from '../utils/clothingSizes';
@@ -180,6 +191,9 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const [newSupplier, setNewSupplier] = useState('');
   const [newImages, setNewImages] = useState<string[]>([]);
   const [newImageUrlInput, setNewImageUrlInput] = useState('');
+  const [newVideos, setNewVideos] = useState<string[]>([]);
+  const [newVideoUrlInput, setNewVideoUrlInput] = useState('');
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
   const [newDescription, setNewDescription] = useState('');
   const [newRating, setNewRating] = useState('5.0');
   const [newSizes, setNewSizes] = useState<string[]>([]);
@@ -386,7 +400,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
   const handleAddNewImageUrl = () => {
     const cleanUrl = newImageUrlInput.trim();
     if (!cleanUrl) return;
-    if (!/^https?:\/\//i.test(cleanUrl) && !cleanUrl.startsWith('data:image/')) {
+    if (!isValidImageOrMediaUrl(cleanUrl)) {
       setImportFeedback({
         type: 'error',
         text: tr(
@@ -437,12 +451,23 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     const pendingUrl = newImageUrlInput.trim();
     if (
       pendingUrl &&
-      (/^https?:\/\//i.test(pendingUrl) || pendingUrl.startsWith('data:image/')) &&
+      isValidImageOrMediaUrl(pendingUrl) &&
       !finalImages.includes(pendingUrl) &&
       finalImages.length < MAX_PRODUCT_IMAGES &&
       estimateNewImagesBytes([...finalImages, pendingUrl]) <= MAX_PRODUCT_IMAGES_TOTAL_BYTES
     ) {
       finalImages.push(pendingUrl);
+    }
+
+    const finalVideos = [...newVideos];
+    const pendingVideoUrl = newVideoUrlInput.trim();
+    if (
+      pendingVideoUrl &&
+      isValidProductVideoUrl(pendingVideoUrl) &&
+      !finalVideos.includes(pendingVideoUrl) &&
+      finalVideos.length < MAX_PRODUCT_VIDEOS
+    ) {
+      finalVideos.push(pendingVideoUrl);
     }
 
     onAddProduct(
@@ -458,6 +483,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
         barcode: `759${Math.floor(1000000000 + Math.random() * 9000000000)}`,
         image: finalImages[0] || undefined,
         imageUrls: finalImages.length > 0 ? finalImages : undefined,
+        videoUrl: finalVideos[0] || undefined,
+        videoUrls: finalVideos.length > 0 ? finalVideos : undefined,
         description: newDescription.trim() || undefined,
         rating: Number(parsedRating.toFixed(1)),
         turnoverRate: newTurnover,
@@ -475,6 +502,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     setNewSKU('');
     setNewImages([]);
     setNewImageUrlInput('');
+    setNewVideos([]);
+    setNewVideoUrlInput('');
     setNewDescription('');
     setNewRating('5.0');
     setNewSizes([]);
@@ -542,6 +571,106 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
       });
     } finally {
       setIsUploadingImage(false);
+    }
+  };
+
+  const handleAddNewVideoUrl = () => {
+    const cleanUrl = newVideoUrlInput.trim();
+    if (!cleanUrl) return;
+    if (!isValidProductVideoUrl(cleanUrl)) {
+      setImportFeedback({
+        type: 'error',
+        text: tr(
+          'Ingresa un enlace válido de YouTube, Vimeo o video directo (https://...mp4/webm).',
+          'Enter a valid YouTube, Vimeo, or direct video URL (https://...mp4/webm).',
+          '请输入有效的 YouTube、Vimeo 或直链视频地址（https://...mp4/webm）。'
+        ),
+      });
+      return;
+    }
+    if (newVideos.includes(cleanUrl)) {
+      setNewVideoUrlInput('');
+      return;
+    }
+    if (newVideos.length >= MAX_PRODUCT_VIDEOS) {
+      setImportFeedback({
+        type: 'error',
+        text: tr(
+          `Máximo ${MAX_PRODUCT_VIDEOS} videos por producto.`,
+          `Maximum ${MAX_PRODUCT_VIDEOS} videos per product.`,
+          `每个商品最多 ${MAX_PRODUCT_VIDEOS} 个视频。`
+        ),
+      });
+      return;
+    }
+    setNewVideos((prev) => [...prev, cleanUrl].slice(0, MAX_PRODUCT_VIDEOS));
+    setNewVideoUrlInput('');
+  };
+
+  const handleNewProductVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files: File[] = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const currentUser = auth.currentUser;
+    if (!activeStore || !currentUser) {
+      setImportFeedback({
+        type: 'error',
+        text: tr(
+          'Inicia sesión con tu tienda vinculada para subir videos desde tu dispositivo, o pega un enlace de YouTube/Vimeo.',
+          'Sign in with a linked store to upload video files, or paste a YouTube/Vimeo link.',
+          '请登录关联店铺后上传视频文件，或直接粘贴 YouTube/Vimeo 链接。'
+        ),
+      });
+      return;
+    }
+
+    const remainingSlots = MAX_PRODUCT_VIDEOS - newVideos.length;
+    if (remainingSlots <= 0) {
+      setImportFeedback({
+        type: 'error',
+        text: tr(
+          `Ya alcanzaste el máximo de ${MAX_PRODUCT_VIDEOS} videos para este producto.`,
+          `Maximum of ${MAX_PRODUCT_VIDEOS} videos reached for this product.`,
+          `已达到该商品最多 ${MAX_PRODUCT_VIDEOS} 个视频的上限。`
+        ),
+      });
+      return;
+    }
+
+    setIsUploadingVideo(true);
+    try {
+      const idToken = await currentUser.getIdToken();
+      const candidateFiles = files.slice(0, remainingSlots);
+      const addedUrls: string[] = [];
+      let lastErr = '';
+      for (const file of candidateFiles) {
+        const result = await uploadProductMediaFile(file, activeStore.id, idToken);
+        if (result.ok && result.url) {
+          addedUrls.push(result.url);
+        } else if (result.error) {
+          lastErr = result.error;
+        }
+      }
+      if (addedUrls.length > 0) {
+        setNewVideos((prev) =>
+          Array.from(new Set([...prev, ...addedUrls])).slice(0, MAX_PRODUCT_VIDEOS)
+        );
+      }
+      if (lastErr && addedUrls.length < candidateFiles.length) {
+        setImportFeedback({ type: 'error', text: lastErr });
+      }
+    } catch {
+      setImportFeedback({
+        type: 'error',
+        text: tr(
+          'No se pudo subir el video. Intenta nuevamente o pega un enlace de YouTube/Vimeo.',
+          'Could not upload video. Try again or paste a YouTube/Vimeo link.',
+          '无法上传视频，请重试或粘贴 YouTube/Vimeo 链接。'
+        ),
+      });
+    } finally {
+      setIsUploadingVideo(false);
     }
   };
 
@@ -794,10 +923,10 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
     <div className="space-y-6">
       {/* 3-Tier Module Navigation (Catálogo & Alertas | Auditoría de Mermas | Trazabilidad de Lotes) */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
-        <div className="flex items-center gap-2 overflow-x-auto text-xs sm:text-sm">
+        <div className="flex items-center gap-2 aurora-scroll-x max-w-full text-xs sm:text-sm">
           <button
             onClick={() => setActiveSubTab('catalog')}
-            className={`px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               activeSubTab === 'catalog'
                 ? 'aurora-btn-primary'
                 : 'text-slate-400 hover:text-slate-100 hover:bg-[#141A33]/70 border border-transparent'
@@ -816,7 +945,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
           <button
             onClick={() => setActiveSubTab('audit')}
-            className={`px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               activeSubTab === 'audit'
                 ? 'aurora-btn-primary'
                 : 'text-slate-400 hover:text-slate-100 hover:bg-[#141A33]/70 border border-transparent'
@@ -833,7 +962,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
           <button
             onClick={() => setActiveSubTab('traceability')}
-            className={`px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+            className={`px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               activeSubTab === 'traceability'
                 ? 'aurora-btn-primary'
                 : 'text-slate-400 hover:text-slate-100 hover:bg-[#141A33]/70 border border-transparent'
@@ -1325,12 +1454,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
           {/* Quick Filters */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+            <div className="flex items-center gap-1.5 aurora-scroll-x max-w-full text-xs">
               {categories.map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1.5 rounded-xl font-medium whitespace-nowrap transition-colors min-h-[36px] cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl font-medium whitespace-nowrap shrink-0 transition-colors min-h-[36px] cursor-pointer ${
                     selectedCategory === cat
                       ? 'aurora-btn-primary font-bold'
                       : 'aurora-card text-slate-300 hover:text-white'
@@ -1407,6 +1536,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                     <div className="flex items-start justify-between gap-2.5">
                       {(() => {
                         const pImgs = getProductImages(p);
+                        const pVids = getProductVideos(p);
                         return pImgs[0] ? (
                           <div className="relative w-12 h-12 shrink-0 mt-0.5">
                             <img
@@ -1414,6 +1544,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                               alt={p.name}
                               className="w-12 h-12 rounded-xl object-cover border border-white/[0.1]"
                             />
+                            {pVids.length > 0 && (
+                              <span
+                                className="absolute -top-1 -left-1 w-4 h-4 rounded bg-violet-950/90 border border-violet-400/50 text-violet-200 flex items-center justify-center"
+                                title={tr('Incluye video', 'Includes video', '包含视频')}
+                              >
+                                <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+                              </span>
+                            )}
                             {pImgs.length > 1 && (
                               <span className="absolute -bottom-1 -right-1 px-1 rounded bg-[#0B0F1E]/90 text-[9px] font-mono font-bold text-[#22D3EE] border border-[#22D3EE]/35">
                                 +{pImgs.length - 1}
@@ -1421,8 +1559,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                             )}
                           </div>
                         ) : (
-                          <div className="w-12 h-12 rounded-xl bg-[#0B0F1E]/80 border border-white/[0.1] flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
-                            <Package className="w-5 h-5" />
+                          <div className="relative w-12 h-12 rounded-xl bg-[#0B0F1E]/80 border border-white/[0.1] flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
+                            {pVids.length > 0 ? (
+                              <Film className="w-5 h-5 text-violet-300" />
+                            ) : (
+                              <Package className="w-5 h-5" />
+                            )}
                           </div>
                         );
                       })()}
@@ -1562,7 +1704,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
           {/* Desktop Table View */}
           <div className="hidden md:block aurora-card rounded-2xl overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[62vh]">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[#0B0F1E]/80 text-slate-400 font-semibold border-b border-[#22D3EE]/15">
                   <tr>
@@ -1601,6 +1743,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                             <div className="flex items-center gap-3">
                               {(() => {
                                 const pImgs = getProductImages(p);
+                                const pVids = getProductVideos(p);
                                 return pImgs[0] ? (
                                   <div className="relative w-10 h-10 shrink-0">
                                     <img
@@ -1608,6 +1751,14 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                       alt={p.name}
                                       className="w-10 h-10 rounded-lg object-cover border border-white/[0.1]"
                                     />
+                                    {pVids.length > 0 && (
+                                      <span
+                                        className="absolute -top-1 -left-1 w-4 h-4 rounded bg-violet-950/90 border border-violet-400/50 text-violet-200 flex items-center justify-center"
+                                        title={tr('Incluye video', 'Includes video', '包含视频')}
+                                      >
+                                        <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+                                      </span>
+                                    )}
                                     {pImgs.length > 1 && (
                                       <span className="absolute -bottom-1 -right-1 px-1 rounded bg-[#0B0F1E]/90 text-[9px] font-mono font-bold text-[#22D3EE] border border-[#22D3EE]/35">
                                         +{pImgs.length - 1}
@@ -1616,7 +1767,11 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                                   </div>
                                 ) : (
                                   <div className="w-10 h-10 rounded-lg bg-[#0B0F1E]/80 border border-white/[0.1] flex items-center justify-center text-slate-500 shrink-0">
-                                    <Package className="w-4 h-4" />
+                                    {pVids.length > 0 ? (
+                                      <Film className="w-4 h-4 text-violet-300" />
+                                    ) : (
+                                      <Package className="w-4 h-4" />
+                                    )}
                                   </div>
                                 );
                               })()}
@@ -1916,12 +2071,12 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
+            <div className="flex items-center gap-1.5 aurora-scroll-x max-w-full text-xs">
               {(['Todos', 'Merma por Rotura', 'Vencimiento', 'Desvío / Pérdida', 'Degustación / Cortesía'] as const).map((type) => (
                 <button
                   key={type}
                   onClick={() => setAuditFilterType(type)}
-                  className={`px-3 py-1.5 rounded-xl whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     auditFilterType === type
                       ? 'bg-[#FB7185] text-[#0B0F1E] font-bold'
                       : 'aurora-card text-slate-300 hover:text-white'
@@ -1943,7 +2098,7 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
 
           {/* Audit Log Table */}
           <div className="aurora-card rounded-2xl overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[62vh]">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[#0B0F1E]/80 text-slate-400 font-semibold border-b border-[#22D3EE]/15">
                   <tr>
@@ -3006,6 +3161,103 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 )}
               </div>
 
+              <div className="pt-2 border-t border-white/[0.08] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-slate-300 font-medium flex items-center gap-1.5">
+                    <Film className="w-3.5 h-3.5 text-violet-400" />
+                    <span>{tr('Videos del Producto (Subir o pegar enlace)', 'Product Videos (Upload or paste link)', '商品视频（上传或粘贴链接）')}</span>
+                  </label>
+                  <span className="text-[11px] font-mono text-violet-300">
+                    {newVideos.length} / {MAX_PRODUCT_VIDEOS}
+                  </span>
+                </div>
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <label className="px-3 py-2.5 rounded-xl aurora-btn-secondary text-violet-300 font-semibold cursor-pointer shrink-0 flex items-center gap-1.5 whitespace-nowrap">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{isUploadingVideo ? '...' : tr('Subir video', 'Upload video', '上传视频')}</span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
+                      multiple
+                      disabled={isUploadingVideo || newVideos.length >= MAX_PRODUCT_VIDEOS}
+                      onChange={handleNewProductVideoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={tr('YouTube, Vimeo o URL .mp4', 'YouTube, Vimeo or .mp4 URL', 'YouTube、Vimeo 或 .mp4 链接')}
+                    value={newVideoUrlInput}
+                    onChange={(e) => setNewVideoUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddNewVideoUrl();
+                      }
+                    }}
+                    className="flex-1 min-w-[140px] aurora-input rounded-xl p-2.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddNewVideoUrl}
+                    disabled={!newVideoUrlInput.trim() || newVideos.length >= MAX_PRODUCT_VIDEOS}
+                    className="px-3 py-2.5 rounded-xl aurora-btn-secondary text-violet-300 font-semibold shrink-0 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                  >
+                    + {tr('Agregar', 'Add', '添加')}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  {tr(
+                    `Sube MP4/WebM/MOV (máx. 25 MB c/u) o enlaces de YouTube, Vimeo o video directo (hasta ${MAX_PRODUCT_VIDEOS}).`,
+                    `Upload MP4/WebM/MOV (max 25 MB each) or YouTube, Vimeo, or direct links (up to ${MAX_PRODUCT_VIDEOS}).`,
+                    `支持上传 MP4/WebM/MOV（单个最大 25 MB）或粘贴 YouTube、Vimeo 及直链视频（最多 ${MAX_PRODUCT_VIDEOS} 个）。`
+                  )}
+                </p>
+                {newVideos.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                    {newVideos.map((vidSrc, vidIdx) => {
+                      const parsed = parseProductVideoSource(vidSrc);
+                      const thumbUrl = parsed && parsed.kind === 'youtube' ? parsed.thumbnailUrl : undefined;
+                      return (
+                        <div
+                          key={`${vidIdx}-${vidSrc.slice(0, 28)}`}
+                          className="relative rounded-xl overflow-hidden border border-violet-400/35 bg-[#0B0F1E]/90 aspect-video flex items-center justify-center"
+                        >
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={`${tr('Video', 'Video', '视频')} ${vidIdx + 1}`}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover opacity-80"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center justify-center gap-1 text-violet-300/90 px-1 text-center">
+                              <Film className="w-4 h-4" />
+                              <span className="text-[9px] font-mono truncate max-w-full">
+                                {parsed?.label || 'Video'}
+                              </span>
+                            </div>
+                          )}
+                          <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                            <span className="w-6 h-6 rounded-full bg-[#0B0F1E]/85 border border-violet-400/60 text-violet-200 flex items-center justify-center">
+                              <Play className="w-3 h-3 fill-current ml-0.5" />
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setNewVideos((prev) => prev.filter((_, i) => i !== vidIdx))}
+                            className="absolute top-1 right-1 w-5 h-5 rounded-md bg-rose-950/90 hover:bg-rose-800 border border-rose-400/40 text-rose-200 flex items-center justify-center cursor-pointer"
+                            title={tr('Quitar video', 'Remove video', '移除视频')}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-slate-300 font-medium mb-1">
                   {tr('Descripción Breve (Opcional)', 'Short Description (Optional)', '简短描述（可选）')}
@@ -3052,7 +3304,8 @@ export const InventoryModule: React.FC<InventoryModuleProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl aurora-btn-primary font-bold cursor-pointer"
+                  disabled={isUploadingImage || isUploadingVideo}
+                  className="px-4 py-2 rounded-xl aurora-btn-primary font-bold cursor-pointer disabled:opacity-50"
                 >
                   {tr('Guardar en Almacén', 'Save to Warehouse', '保存至仓库')}
                 </button>

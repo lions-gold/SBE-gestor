@@ -71,6 +71,7 @@ import {
   subscribeBrowserNotificationState,
 } from '../services/browserNotificationService';
 import { AnimatedNumber } from './AnimatedNumber';
+import { ScrollableTabsBar, ScrollableTabItem } from './ScrollableTabsBar';
 
 interface WarehouseAppProps {
   products: Product[];
@@ -295,12 +296,35 @@ export const WarehouseApp: React.FC<WarehouseAppProps> = ({
   const totalSalesUSD = sales.reduce((acc, s) => acc + s.subtotalUSD, 0);
   const lowStockCount = products.filter((p) => p.stock <= p.minStock).length;
 
-  const tabClass = (active: boolean) =>
-    `px-3.5 sm:px-4 py-2 min-h-[42px] rounded-xl font-medium text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap shrink-0 transition-all duration-200 active:scale-[0.98] ${
-      active
-        ? 'aurora-btn-primary font-semibold'
-        : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#141A33]/70 border border-transparent hover:border-[#22D3EE]/25'
-    }`;
+  const navItems: ScrollableTabItem[] = [
+    {
+      id: 'inventory',
+      label: warehouseSection.tabInventory,
+      icon: Package,
+      badge: lowStockCount > 0 ? lowStockCount : undefined,
+      badgeVariant: 'danger',
+    },
+    { id: 'pos', label: warehouseSection.tabPos, icon: Receipt },
+    { id: 'debtors', label: warehouseSection.tabDebtors, icon: BookOpen },
+    { id: 'cashier', label: warehouseSection.tabCashier, icon: Coins },
+    { id: 'sales', label: warehouseSection.tabSales, icon: TrendingUp },
+    {
+      id: 'smtp_config',
+      label: tr('SMTP / Cobros', 'SMTP / Payments', 'SMTP 与收款'),
+      icon: Server,
+    },
+  ];
+
+  const activeNavId = showEmailPanel ? 'smtp_config' : activeTab;
+
+  const handleNavSelect = (id: string) => {
+    if (id === 'smtp_config') {
+      setEmailSubTab('config');
+      setShowEmailPanel(true);
+      return;
+    }
+    handleTabSelect(id as 'inventory' | 'pos' | 'debtors' | 'cashier' | 'sales');
+  };
 
   return (
     <div className="min-h-screen w-full min-w-0 bg-transparent text-[#F1F5F9] pb-10 md:pb-16">
@@ -388,63 +412,26 @@ export const WarehouseApp: React.FC<WarehouseAppProps> = ({
 
       {/* Tabs navigation */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 min-w-0">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-3 border-b border-[#22D3EE]/15">
-          <button onClick={() => handleTabSelect('inventory')} className={tabClass(!showEmailPanel && activeTab === 'inventory')}>
-            <Package className="w-4 h-4" />
-            <span>{warehouseSection.tabInventory}</span>
-            {lowStockCount > 0 && (
-              <span
-                className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-bold rounded-full tabular-nums ${
-                  !showEmailPanel && activeTab === 'inventory'
-                    ? 'bg-[#070B16]/25 text-[#070B16]'
-                    : 'bg-[#FB7185]/15 text-[#FB7185] border border-[#FB7185]/35'
-                }`}
-              >
-                {lowStockCount}
-              </span>
-            )}
-          </button>
-
-          <button onClick={() => handleTabSelect('pos')} className={tabClass(!showEmailPanel && activeTab === 'pos')}>
-            <Receipt className="w-4 h-4" />
-            <span>{warehouseSection.tabPos}</span>
-          </button>
-
-          <button onClick={() => handleTabSelect('debtors')} className={tabClass(!showEmailPanel && activeTab === 'debtors')}>
-            <BookOpen className="w-4 h-4" />
-            <span>{warehouseSection.tabDebtors}</span>
-          </button>
-
-          <button onClick={() => handleTabSelect('cashier')} className={tabClass(!showEmailPanel && activeTab === 'cashier')}>
-            <Coins className="w-4 h-4" />
-            <span>{warehouseSection.tabCashier}</span>
-          </button>
-
-          <button onClick={() => handleTabSelect('sales')} className={tabClass(!showEmailPanel && activeTab === 'sales')}>
-            <TrendingUp className="w-4 h-4" />
-            <span>{warehouseSection.tabSales}</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setEmailSubTab('config');
-              setShowEmailPanel(true);
-            }}
-            className={tabClass(showEmailPanel)}
-          >
-            <Server className="w-4 h-4" />
-            <span>{tr('SMTP / Cobros', 'SMTP / Payments', 'SMTP 与收款')}</span>
-          </button>
-
-          <button
-            onClick={onOpenScanner}
-            className="px-3.5 py-2 min-h-[42px] rounded-xl font-semibold text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap aurora-btn-secondary text-[#22D3EE] shrink-0 ml-auto"
-            title={tr('Lector de código de barras con cámara', 'Camera barcode scanner', '相机条码扫描')}
-          >
-            <Camera className="w-4 h-4" />
-            <span className="hidden sm:inline">{warehouseSection.scanCamera}</span>
-          </button>
-        </div>
+        <ScrollableTabsBar
+          items={navItems}
+          activeId={activeNavId}
+          onSelect={handleNavSelect}
+          variant="underline"
+          ariaLabel={tr('Módulos de Almacén y POS', 'Warehouse & POS Modules', '仓库与 POS 模块')}
+          quickSelectLabel={tr('Ir a', 'Jump to', '跳转至')}
+          showQuickSelect={true}
+          rightSlot={
+            <button
+              type="button"
+              onClick={onOpenScanner}
+              className="px-3.5 py-2 min-h-[42px] rounded-xl font-semibold text-xs sm:text-sm flex items-center gap-2 whitespace-nowrap aurora-btn-secondary text-[#22D3EE] shrink-0 cursor-pointer"
+              title={tr('Lector de código de barras con cámara', 'Camera barcode scanner', '相机条码扫描')}
+            >
+              <Camera className="w-4 h-4" />
+              <span className="hidden sm:inline">{warehouseSection.scanCamera}</span>
+            </button>
+          }
+        />
 
         {/* Tab Body wrapped in reactive GranularTranslationScopeProvider */}
         <GranularTranslationScopeProvider section="warehouse">

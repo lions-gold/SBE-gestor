@@ -1237,7 +1237,7 @@ export const EmailProviderConfigPanel: React.FC<EmailProviderConfigPanelProps> =
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 aurora-glass-deep p-1.5 rounded-xl self-start lg:self-auto overflow-x-auto max-w-full no-scrollbar">
+        <div className="flex items-center gap-1.5 aurora-glass-deep p-1.5 rounded-xl self-start lg:self-auto aurora-scroll-x max-w-full">
           <button
             type="button"
             onClick={() => setSubTab('config')}

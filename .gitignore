@@ -9,3 +9,4 @@ coverage/
 !.env.example
 !supabase-selfhost/.env.example
 supabase-selfhost/volumes/
+data/

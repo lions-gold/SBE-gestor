@@ -1044,7 +1044,7 @@ export const StoreEnterpriseHub: React.FC<StoreEnterpriseHubProps> = ({
                   Aún no hay reseñas enviadas por clientes en tu catálogo público.
                 </p>
               ) : (
-                <div className="space-y-2 max-h-72 overflow-y-auto">
+                <div className="space-y-2 max-h-72 aurora-scroll-y">
                   {reviews.map((rev) => (
                     <div key={rev.id} className="aurora-glass-deep rounded-xl p-3 space-y-1 text-xs">
                       <div className="flex items-center justify-between gap-2">

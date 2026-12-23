@@ -11,6 +11,8 @@ export interface Product {
   barcode: string;
   image?: string;
   imageUrls?: string[];
+  videoUrl?: string;
+  videoUrls?: string[];
   description?: string;
   rating?: number;
   turnoverRate?: 'Alta' | 'Media' | 'Baja';
@@ -551,6 +553,8 @@ export interface StoreProduct {
   reviewCount?: number;
   imageUrl?: string;
   imageUrls?: string[];
+  videoUrl?: string;
+  videoUrls?: string[];
   category?: string;
   sku?: string;
   stock: number;

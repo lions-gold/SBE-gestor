@@ -37,6 +37,7 @@ import { AdminVectorHub } from './AdminVectorHub';
 import { LanguageSettings } from './LanguageSettings';
 import { QrUploadField, QrZoomModal } from './QrCodeModalAndField';
 import { AnimatedNumber } from './AnimatedNumber';
+import { ScrollableTabsBar } from './ScrollableTabsBar';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { auth, SUPER_ADMIN_EMAIL } from '../firebase';
 import {
@@ -1248,114 +1249,79 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ onOpenWarehous
         </div>
       )}
 
-      {/* Admin Navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar border-b border-cyan-400/15 pb-3">
-        <button
-          onClick={() => setActiveTab('stores')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'stores'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <Store className="w-4 h-4 shrink-0" />
-          <span>
-            {t.admin.tabStores} ({stores.length})
-          </span>
-        </button>
-        <button
-          onClick={() => setActiveTab('payments')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'payments'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <CreditCard className="w-4 h-4 shrink-0" />
-          <span>
-            {t.admin.tabPayments} ({pendingPaymentsCount})
-          </span>
-        </button>
-        <button
-          onClick={() => setActiveTab('sub_methods')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'sub_methods'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <Wallet className="w-4 h-4 shrink-0" />
-          <span>{tr('Métodos Suscripción', 'Sub. Methods', '订阅方式')} ({customPaymentMethods.length})</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('billing')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'billing'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <Settings className="w-4 h-4 shrink-0" />
-          <span>{tr('Cobro Suscripción', 'Sub. Billing', '订阅计费')} (${billing.monthlyPriceUSD})</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('emails')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'emails'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <Mail className="w-4 h-4 shrink-0" />
-          <span>{t.admin.tabEmails}</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('referrals')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'referrals'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <Gift className="w-4 h-4 shrink-0" />
-          <span>
-            {t.admin.tabReferrals} ({referrals.length})
-          </span>
-        </button>
-        <button
-          onClick={() => setActiveTab('vector')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'vector'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <Compass className="w-4 h-4 shrink-0" />
-          <span>{tr('Centro Vector', 'Vector Hub', 'Vector 中心')}</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('sales_methods')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'sales_methods'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <Wallet className="w-4 h-4 shrink-0" />
-          <span>{tr('Métodos Pago Ventas', 'Sales Methods', '销售收款方式')} ({salesPaymentMethods.length})</span>
-        </button>
-        <button
-          onClick={() => setActiveTab('videos')}
-          className={`px-4 py-2.5 min-h-[44px] whitespace-nowrap shrink-0 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all ${
-            activeTab === 'videos'
-              ? 'aurora-nav-active text-slate-100'
-              : 'aurora-glass-deep text-slate-300 hover:border-cyan-400/45 hover:text-white'
-          }`}
-        >
-          <Video className="w-4 h-4 shrink-0" />
-          <span>{tr('Videos Guía', 'Video Guides', '视频指南')} ({guideVideos.length})</span>
-        </button>
-      </div>
+      {/* Admin Navigation Tabs (Organized by group with lateral arrows, scrollbar & quick-jump) */}
+      <ScrollableTabsBar
+        activeId={activeTab}
+        onSelect={(id) => setActiveTab(id as typeof activeTab)}
+        ariaLabel={tr('Secciones de administración', 'Admin sections', '管理后台栏目')}
+        quickSelectLabel={tr('Ir a módulo', 'Go to module', '快速跳转')}
+        allGroupsLabel={tr('Todas', 'All', '全部')}
+        showGroupFilter
+        showQuickSelect
+        items={[
+          {
+            id: 'stores',
+            label: t.admin.tabStores,
+            badge: stores.length,
+            icon: Store,
+            group: tr('Gestión', 'Management', '管理'),
+          },
+          {
+            id: 'emails',
+            label: t.admin.tabEmails,
+            icon: Mail,
+            group: tr('Gestión', 'Management', '管理'),
+          },
+          {
+            id: 'referrals',
+            label: t.admin.tabReferrals,
+            badge: referrals.length,
+            icon: Gift,
+            group: tr('Gestión', 'Management', '管理'),
+          },
+          {
+            id: 'payments',
+            label: t.admin.tabPayments,
+            badge: pendingPaymentsCount,
+            badgeVariant: pendingPaymentsCount > 0 ? 'danger' : 'neutral',
+            icon: CreditCard,
+            group: tr('Finanzas', 'Finance', '财务'),
+          },
+          {
+            id: 'sub_methods',
+            label: tr('Métodos Suscripción', 'Sub. Methods', '订阅方式'),
+            badge: customPaymentMethods.length,
+            icon: Wallet,
+            group: tr('Finanzas', 'Finance', '财务'),
+          },
+          {
+            id: 'sales_methods',
+            label: tr('Métodos Pago Ventas', 'Sales Methods', '销售收款方式'),
+            badge: salesPaymentMethods.length,
+            icon: Wallet,
+            group: tr('Finanzas', 'Finance', '财务'),
+          },
+          {
+            id: 'billing',
+            label: `${tr('Cobro Suscripción', 'Sub. Billing', '订阅计费')} ($${billing.monthlyPriceUSD})`,
+            icon: Settings,
+            group: tr('Finanzas', 'Finance', '财务'),
+          },
+          {
+            id: 'vector',
+            label: tr('Centro Vector', 'Vector Hub', 'Vector 中心'),
+            icon: Compass,
+            group: tr('Plataforma', 'Platform', '平台'),
+          },
+          {
+            id: 'videos',
+            label: tr('Videos Guía', 'Video Guides', '视频指南'),
+            badge: guideVideos.length,
+            icon: Video,
+            group: tr('Plataforma', 'Platform', '平台'),
+          },
+        ]}
+      />
 
       {/* ADMIN TAB 1: MANUAL ACCOUNT ACTIVATION & MANUAL STORE OWNERS */}
       {activeTab === 'stores' && (
@@ -1409,7 +1375,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({ onOpenWarehous
               {t.admin.noStores}
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-3 max-h-[70vh] aurora-scroll-y">
               {filteredStores.map((store) => {
                 const pendingClaim = ownerClaims.find(
                   (c) => c.storeId === store.id && c.status === 'pending_claim'

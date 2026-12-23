@@ -448,20 +448,100 @@
   }
 }
 
-/* Aurora Scrollbars */
+/* Aurora Scrollbars (High-visibility lateral & vertical) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(34, 211, 238, 0.48) rgba(11, 15, 30, 0.9);
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-track {
-  background: #0B0F1E;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.32);
+  background: rgba(11, 15, 30, 0.92);
   border-radius: 9999px;
 }
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.45), rgba(139, 92, 246, 0.52));
+  border-radius: 9999px;
+  border: 2px solid rgba(11, 15, 30, 0.92);
+}
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(34, 211, 238, 0.58);
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.82), rgba(139, 92, 246, 0.82));
+}
+::-webkit-scrollbar-corner {
+  background: rgba(11, 15, 30, 0.92);
+}
+
+.aurora-scroll-x {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(34, 211, 238, 0.62) rgba(20, 26, 51, 0.85);
+  padding-bottom: 6px;
+}
+.aurora-scroll-x::-webkit-scrollbar {
+  height: 8px;
+}
+.aurora-scroll-x::-webkit-scrollbar-track {
+  background: rgba(20, 26, 51, 0.85);
+  border-radius: 9999px;
+}
+.aurora-scroll-x::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.62), rgba(139, 92, 246, 0.62));
+  border-radius: 9999px;
+  border: 1px solid rgba(11, 15, 30, 0.85);
+}
+.aurora-scroll-x::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(90deg, #22D3EE, #8B5CF6);
+}
+
+.aurora-scroll-y {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(34, 211, 238, 0.58) rgba(20, 26, 51, 0.8);
+  padding-right: 4px;
+}
+.aurora-scroll-y::-webkit-scrollbar {
+  width: 8px;
+}
+.aurora-scroll-y::-webkit-scrollbar-track {
+  background: rgba(20, 26, 51, 0.8);
+  border-radius: 9999px;
+}
+.aurora-scroll-y::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(34, 211, 238, 0.58), rgba(139, 92, 246, 0.58));
+  border-radius: 9999px;
+  border: 1px solid rgba(11, 15, 30, 0.85);
+}
+.aurora-scroll-y::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #22D3EE, #8B5CF6);
+}
+
+.aurora-scroll-both {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(34, 211, 238, 0.6) rgba(20, 26, 51, 0.85);
+}
+.aurora-scroll-both::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.aurora-scroll-both::-webkit-scrollbar-track {
+  background: rgba(20, 26, 51, 0.85);
+  border-radius: 9999px;
+}
+.aurora-scroll-both::-webkit-scrollbar-thumb {
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.58), rgba(139, 92, 246, 0.58));
+  border-radius: 9999px;
+  border: 2px solid rgba(11, 15, 30, 0.88);
+}
+.aurora-scroll-both::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(135deg, #22D3EE, #8B5CF6);
 }
 
 .touch-scroll {

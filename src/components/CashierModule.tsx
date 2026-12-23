@@ -725,7 +725,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[60vh]">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[#0B0F1E]/85 text-slate-400 font-semibold border-b border-cyan-400/15">
                   <tr>
@@ -948,7 +948,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
                 {tr('Historial de Cierres de Caja Anteriores', 'Past Cash Closings History', '历史日结记录')} ({closings.length})
               </h3>
             </div>
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[60vh]">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[#0B0F1E]/85 text-slate-400 font-semibold border-b border-cyan-400/15">
                   <tr>
@@ -1289,7 +1289,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
                 <span className="text-slate-400 text-[10px]">ESC/POS Fiscal Protocol</span>
               </div>
 
-              <div className="bg-[#0B0F1E]/85 p-3 rounded-xl border border-cyan-400/15 overflow-y-auto max-h-[260px] space-y-1.5 text-[11px] text-slate-300">
+              <div className="bg-[#0B0F1E]/85 p-3 rounded-xl border border-cyan-400/15 aurora-scroll-y max-h-[260px] space-y-1.5 text-[11px] text-slate-300">
                 {combinedFiscalLogs.map((log, i) => (
                   <div key={i} className="leading-relaxed font-mono">
                     {log}
@@ -1409,7 +1409,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[60vh]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#0B0F1E]/85 text-slate-400 font-semibold border-b border-cyan-400/15">
                   <tr>
@@ -1493,7 +1493,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[60vh]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#0B0F1E]/85 text-slate-400 font-semibold border-b border-cyan-400/15">
                   <tr>
@@ -1596,7 +1596,7 @@ export const CashierModule: React.FC<CashierModuleProps> = ({
 
           {/* Movements Table */}
           <div className="aurora-card overflow-hidden">
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[60vh]">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[#0B0F1E]/85 text-slate-400 font-semibold border-b border-cyan-400/15">
                   <tr>

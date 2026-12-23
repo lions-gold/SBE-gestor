@@ -17,6 +17,7 @@ import {
   Legend
 } from 'recharts';
 import { AnimatedNumber } from './AnimatedNumber';
+import { ScrollableTabsBar } from './ScrollableTabsBar';
 import {
   TrendingUp,
   DollarSign,
@@ -1306,80 +1307,60 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
         </div>
       )}
       {/* Sub-Tabs Bar & Period Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#22D3EE]/15 pb-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs sm:text-sm">
-          <button
-            onClick={() => setActiveTab('profitability')}
-            className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 ${
-              activeTab === 'profitability'
-                ? 'aurora-btn-primary'
-                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#141A33]/70'
-            }`}
-          >
-            <DollarSign className="w-4 h-4 stroke-[2.5]" />
-            <span>{tr('Rentabilidad Neta (P&L)', 'Net Profitability (P&L)', '净利润 (P&L)')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('visual_reports')}
-            className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 ${
-              activeTab === 'visual_reports'
-                ? 'aurora-btn-primary'
-                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#141A33]/70'
-            }`}
-          >
-            <LineChartIcon className="w-4 h-4" />
-            <span>{tr('Reportes Visuales', 'Visual Reports', '可视化报表')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('top_products')}
-            className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 ${
-              activeTab === 'top_products'
-                ? 'aurora-btn-primary'
-                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#141A33]/70'
-            }`}
-          >
-            <Flame className="w-4 h-4" />
-            <span>{tr('Más Vendidos', 'Top Sellers', '畅销商品')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('peak_hours')}
-            className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 ${
-              activeTab === 'peak_hours'
-                ? 'aurora-btn-primary'
-                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#141A33]/70'
-            }`}
-          >
-            <Clock className="w-4 h-4" />
-            <span>{tr('Horas Pico', 'Peak Hours', '高峰时段')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('sales_team')}
-            className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 ${
-              activeTab === 'sales_team'
-                ? 'aurora-btn-primary'
-                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#141A33]/70'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>{tr('Equipo de Ventas', 'Sales Team', '销售团队')}</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('history')}
-            className={`px-3.5 py-2.5 rounded-xl font-semibold flex items-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 ${
-              activeTab === 'history'
-                ? 'aurora-btn-primary'
-                : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#141A33]/70'
-            }`}
-          >
-            <Receipt className="w-4 h-4" />
-            <span>{tr('Historial', 'History', '历史记录')} ({sales.length})</span>
-          </button>
-        </div>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 border-b border-[#22D3EE]/15 pb-3">
+        <ScrollableTabsBar
+          className="flex-1 min-w-0 !border-b-0 !pb-0"
+          variant="underline"
+          ariaLabel={tr('Vistas de Analítica', 'Analytics Views', '分析视图')}
+          quickSelectLabel={tr('Ir a vista', 'Jump to view', '跳转视图')}
+          showQuickSelect={true}
+          activeId={activeTab}
+          onSelect={(id) =>
+            setActiveTab(
+              id as
+                | 'profitability'
+                | 'visual_reports'
+                | 'top_products'
+                | 'peak_hours'
+                | 'sales_team'
+                | 'history'
+            )
+          }
+          items={[
+            {
+              id: 'profitability',
+              label: tr('Rentabilidad Neta (P&L)', 'Net Profitability (P&L)', '净利润 (P&L)'),
+              icon: DollarSign,
+            },
+            {
+              id: 'visual_reports',
+              label: tr('Reportes Visuales', 'Visual Reports', '可视化报表'),
+              icon: LineChartIcon,
+            },
+            {
+              id: 'top_products',
+              label: tr('Más Vendidos', 'Top Sellers', '畅销商品'),
+              icon: Flame,
+            },
+            {
+              id: 'peak_hours',
+              label: tr('Horas Pico', 'Peak Hours', '高峰时段'),
+              icon: Clock,
+            },
+            {
+              id: 'sales_team',
+              label: tr('Equipo de Ventas', 'Sales Team', '销售团队'),
+              icon: Users,
+            },
+            {
+              id: 'history',
+              label: tr('Historial', 'History', '历史记录'),
+              icon: Receipt,
+              badge: sales.length,
+              badgeVariant: 'neutral',
+            },
+          ]}
+        />
 
         {/* Period Selector Pills */}
         <div className="flex items-center gap-1 aurora-card p-1 rounded-xl text-xs shrink-0 self-start sm:self-auto">
@@ -1692,7 +1673,7 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
               </span>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[62vh]">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[#0B0F1E]/78 text-[#94A3B8] font-semibold border-b border-[#22D3EE]/15">
                   <tr>
@@ -2020,12 +2001,12 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+            <div className="flex items-center gap-1.5 aurora-scroll-x max-w-full text-xs">
               {(['Todos', 'Pago Móvil', 'Efectivo USD', 'Punto de Venta', 'Zelle'] as const).map((method) => (
                 <button
                   key={method}
                   onClick={() => setHistoryMethodFilter(method)}
-                  className={`px-3 py-1.5 rounded-lg whitespace-nowrap transition-all duration-200 ${
+                  className={`px-3 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
                     historyMethodFilter === method
                       ? 'aurora-btn-primary'
                       : 'aurora-card text-[#94A3B8] hover:text-[#F1F5F9]'
@@ -2039,7 +2020,7 @@ export const AnalyticsModule: React.FC<AnalyticsModuleProps> = ({
 
           {/* Sales Table */}
           <div className="aurora-card rounded-2xl overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
+            <div className="aurora-scroll-both max-h-[62vh]">
               <table className="w-full text-left text-xs sm:text-sm">
                 <thead className="bg-[#0B0F1E]/78 text-[#94A3B8] font-semibold border-b border-[#22D3EE]/15">
                   <tr>
